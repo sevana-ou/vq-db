@@ -51,6 +51,15 @@ tar xzf backend-go/dist/vq-monitor-db-go-*.tgz && cd vq-monitor-db-go-*/
 ### Install as a systemd service
 
 ```sh
+curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash     # or: ... | sudo bash -s -- 2.5.2
+```
+
+The service listens on port 9146 of every interface without a login or TLS. Set
+`dashboard.host: 127.0.0.1` and put a reverse proxy in front before exposing it. On
+Debian/Ubuntu there is also a package, `vq-db_<version>_amd64.deb`
+(`sudo apt install ./vq-db_<version>_amd64.deb`). From a bundle:
+
+```sh
 sudo ./install.sh                       # from the bundle; installs to /opt/vq-monitor-db-go
 sudo systemctl enable --now vq-monitor-db-go
 ```
