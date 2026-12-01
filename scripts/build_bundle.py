@@ -12,6 +12,8 @@ Produces:
       install.sh                offline installer
       run_test.sh               run in-place (local sqlite, no install)
       README.md, VERSION, LICENSE, NOTICE
+  backend-go/dist/vq-db_<version>_<arch>.deb   the same as a Debian package
+                                (linux only, when dpkg-deb exists; --no-deb skips it)
   backend-go/dist/install.sh    a copy of the installer, so the two ship together
 
 No venv, no wheels, no separate web assets: one static binary — the dashboard
@@ -67,6 +69,8 @@ def human_size(n: int) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("--no-deb", dest="deb", action="store_false")
+    parser.set_defaults(deb=shutil.which("dpkg-deb") is not None)
     args, extra = parser.parse_known_args()
     if args.help:
         print(__doc__)
@@ -139,16 +143,107 @@ def main() -> int:
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(pkg, arcname=name)
         stage_file(SELF_DIR / "install_bundle.sh", dist / "install.sh", 0o755)
+        deb = None
+        if args.deb and goos == "linux":
+            deb = build_deb(pkg, version, goarch, dist)
 
     print()
     print("Built:")
     print(f"  {human_size(archive.stat().st_size)}  {archive}")
+    if deb:
+        print(f"  {human_size(deb.stat().st_size)}  {deb}")
     print(f"  (vq-db {version}, dashboard embedded, {goos}/{goarch})")
     print(f"Installer copied to {dist / 'install.sh'} — ship both to the target, then run:")
     print("   sudo ./install.sh            # picks the newest vq-monitor-db-go-*.tgz beside it")
     print("Or test in-place without installing (unpack the .tgz, then from inside it):")
     print("   ./run_test.sh               # serves the dashboard on :9156 with a local sqlite DB")
     return 0
+
+
+# .deb maintainer scripts; like install_bundle.sh they never replace an existing
+# vq-monitor.cfg and never touch data/.
+DEB_SCRIPTS = {
+    "postinst": r"""#!/bin/sh
+set -e
+P=/opt/vq-monitor-db-go
+U=vq-monitor-db-go.service
+if [ "$1" = configure ]; then
+    if [ ! -e "$P/etc/vq-monitor.cfg" ]; then
+        install -m 0644 "$P/etc/vq-monitor.cfg.sample" "$P/etc/vq-monitor.cfg"
+    fi
+    if [ -e "/etc/systemd/system/$U" ]; then
+        echo "vq-db: /etc/systemd/system/$U (install.sh) overrides the packaged unit" >&2
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -z "$2" ]; then
+            systemctl enable "$U"
+            systemctl restart "$U" || true
+        else
+            systemctl try-restart "$U" || true
+        fi
+    elif [ -z "$2" ] && command -v systemctl >/dev/null 2>&1; then
+        systemctl enable "$U" || true
+    fi
+fi
+""",
+    "prerm": r"""#!/bin/sh
+set -e
+U=vq-monitor-db-go.service
+if [ "$1" = remove ] && command -v systemctl >/dev/null 2>&1; then
+    [ ! -d /run/systemd/system ] || systemctl stop "$U" || true
+    systemctl disable "$U" || true
+fi
+""",
+    "postrm": r"""#!/bin/sh
+set -e
+# The database under data/ stays, even on purge.
+if [ "$1" = purge ]; then rm -f /opt/vq-monitor-db-go/etc/vq-monitor.cfg; fi
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+""",
+}
+
+DEB_ARCH = {"amd64": "amd64", "arm64": "arm64", "arm": "armhf", "386": "i386"}
+
+
+def build_deb(pkg: Path, version: str, goarch: str, dist: Path) -> Path:
+    """Package a staged bundle directory as vq-db_<version>_<arch>.deb."""
+    arch = DEB_ARCH.get(goarch, goarch)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "root"
+        app = root / "opt/vq-monitor-db-go"
+        doc = root / "usr/share/doc/vq-db"
+        (app / "data").mkdir(parents=True)
+        files = [
+            ("bin/vq-db", app / "bin/vq-db", 0o755),
+            ("vq-monitor.cfg.sample", app / "etc/vq-monitor.cfg.sample", 0o644),
+            ("vq-monitor-db-go.service", root / "usr/lib/systemd/system/vq-monitor-db-go.service", 0o644),
+            ("LICENSE", doc / "copyright", 0o644),
+            ("NOTICE", doc / "NOTICE", 0o644),
+            ("VERSION", doc / "VERSION", 0o644),
+        ]
+        for src, dst, mode in files:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            stage_file(pkg / src, dst, mode)
+        size_kb = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) // 1024
+        debian = root / "DEBIAN"
+        debian.mkdir()
+        (debian / "control").write_text(
+            f"Package: vq-db\nVersion: {version}\nArchitecture: {arch}\n"
+            "Maintainer: Sevana OU\nSection: net\nPriority: optional\n"
+            f"Installed-Size: {size_kb}\n"
+            "Description: VoIP monitoring database writer and dashboard (VQ suite)\n"
+            " Subscribes to vq-core over ZeroMQ, stores its reports and serves the web\n"
+            " dashboard on port 9146. Installs under /opt/vq-monitor-db-go.\n"
+        )
+        for name, text in DEB_SCRIPTS.items():
+            (debian / name).write_text(text)
+            os.chmod(debian / name, 0o755)
+        for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+            os.chmod(d, 0o755)
+        path = dist / f"vq-db_{version}_{arch}.deb"
+        run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", str(root), str(path)])
+    return path
 
 
 def stage_file(src: Path, dst: Path, mode: int) -> None:
