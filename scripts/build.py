@@ -19,6 +19,18 @@ GO_DIR = (SELF_DIR / ".." / "backend-go").resolve()  # the Go module
 OUT = GO_DIR / "dist"
 
 
+def git_commit() -> str:
+    """Short commit of HEAD, "-modified" when tracked files differ from it."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(GO_DIR), *args], capture_output=True,
+                              text=True, check=True).stdout.strip()
+    try:
+        commit = git("rev-parse", "--short", "HEAD")
+        return commit + ("-modified" if git("status", "--porcelain", "--untracked-files=no") else "")
+    except (subprocess.CalledProcessError, OSError):
+        return "unknown"
+
+
 def main() -> int:
     version = "dev"
     try:
@@ -34,7 +46,7 @@ def main() -> int:
     subprocess.run(
         [
             "go", "build", "-trimpath",
-            f"-ldflags=-s -w -X main.version={version}",
+            f"-ldflags=-s -w -X main.version={version} -X main.commit={git_commit()}",
             "-o", str(OUT / "vq-db"), "./cmd/vq-db",
         ],
         cwd=GO_DIR, env=env, check=True,

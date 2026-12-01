@@ -6,7 +6,9 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 # CGO_ENABLED=0 keeps the binary static (modernc sqlite + go-zeromq are pure Go).
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/vq-db ./cmd/vq-db
+# The context has no .git: docker build --build-arg COMMIT=$(git rev-parse --short HEAD) .
+ARG COMMIT=unknown
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=$(cat VERSION) -X main.commit=$COMMIT" -o /out/vq-db ./cmd/vq-db
 
 FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/vq-db /usr/local/bin/vq-db

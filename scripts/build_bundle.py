@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,8 @@ import tarfile
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+from build import git_commit
 
 SELF_DIR = Path(__file__).resolve().parent          # repo/scripts
 REPO_ROOT = SELF_DIR.parent
@@ -90,6 +93,8 @@ def main() -> int:
             version = ""
     if not version:
         die("could not determine version (backend-go/VERSION missing?)")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        die(f"version must be MAJOR.MINOR.PATCH, not {version!r}")
     goos = os.environ.get("GOOS") or go_env("GOOS")
     goarch = os.environ.get("GOARCH") or go_env("GOARCH")
     name = f"vq-monitor-db-go-{version}-{goos}-{goarch}"
@@ -106,7 +111,7 @@ def main() -> int:
         run(
             [
                 "go", "build", "-trimpath",
-                f"-ldflags=-s -w -X main.version={version}",
+                f"-ldflags=-s -w -X main.version={version} -X main.commit={git_commit()}",
                 "-o", str(pkg / "bin" / "vq-db"), "./cmd/vq-db",
             ],
             cwd=GO_DIR, env=env,
@@ -124,7 +129,7 @@ def main() -> int:
         for legal in ("LICENSE", "NOTICE"):
             stage_file(REPO_ROOT / legal, pkg / legal, 0o644)
 
-        git_sha = git_short_sha()
+        git_sha = git_commit()
         go_ver = subprocess.run(["go", "version"], capture_output=True, text=True, check=True).stdout.split()[2]
         (pkg / "VERSION").write_text(
             f"name=vq-monitor-db-go\n"
@@ -249,16 +254,6 @@ def build_deb(pkg: Path, version: str, goarch: str, dist: Path) -> Path:
 def stage_file(src: Path, dst: Path, mode: int) -> None:
     shutil.copyfile(src, dst)
     os.chmod(dst, mode)
-
-
-def git_short_sha() -> str:
-    try:
-        return subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip() or "unknown"
-    except (subprocess.CalledProcessError, OSError):
-        return "unknown"
 
 
 if __name__ == "__main__":

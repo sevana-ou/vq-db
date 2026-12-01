@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"time"
@@ -37,8 +38,36 @@ import (
 
 // version is the vq-db backend's own version. It is a var (not a const) so the
 // build can stamp the real version via -ldflags "-X main.version=…" (see
-// scripts/build_bundle.py); the default here tracks backend-go/VERSION.
-var version = "2.3.1"
+// scripts/build_bundle.py); the version itself is single-sourced from backend-go/VERSION.
+var version = "dev"
+
+// commit is the short git commit the binary was built from ("-modified" with
+// local changes), stamped like version. A plain `go build` leaves it empty and
+// buildCommit falls back to the VCS info Go embeds.
+var commit = ""
+
+func buildCommit() string {
+	if commit != "" {
+		return commit
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	rev, suffix := "", ""
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision":
+			rev = s.Value
+		case s.Key == "vcs.modified" && s.Value == "true":
+			suffix = "-modified"
+		}
+	}
+	if rev == "" {
+		return "unknown"
+	}
+	return rev[:min(len(rev), 7)] + suffix
+}
 
 func main() {
 	os.Exit(run())
@@ -67,6 +96,7 @@ func run() int {
 		cfg.LogLevel = *logLevel
 	}
 	configureLogging(cfg)
+	slog.Info("vq-db starting", "version", version, "commit", buildCommit())
 	writePidfile(cfg.Pidfile)
 	loadDetectorThresholds(cfg.PvqaConfig)
 
