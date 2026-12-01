@@ -355,7 +355,8 @@ func (a *App) sipCallsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	expr := strings.TrimSpace(q.Get("q"))
 	data := map[string]any{"Filter": expr, "Sevana": a.showSevana(),
-		"AgentFilter": fmt.Sprintf("agent_score >= %g || synthetic_score >= %g", agentChipScore, syntheticChipScore)}
+		"AgentFilter":   fmt.Sprintf("agent_score >= %g || synthetic_score >= %g", agentChipScore, syntheticChipScore),
+		"ProblemFilter": problemCallsFilter(a.showSevana())}
 	count, err := api.GetSipCallCount(a.deps.DB, nil, nil, "", expr)
 	if err != nil {
 		data["Error"] = err.Error()
@@ -741,6 +742,27 @@ const agentChipScore = 0.7
 // A stream scoring at least this much on PVQA's synthetic speech score is
 // shown as likely synthetic; the synthetic_streams alarm counter's default.
 const syntheticChipScore = 0.5
+
+// The "Problem calls" button's thresholds: a call is a problem below these MOS
+// values (worst finished stream), with any call-health warning, or when it
+// failed with a server-side SIP error.
+const (
+	problemSevanaMos  = 2.5
+	problemNetworkMos = 3.5
+	problemSipCode    = 500
+)
+
+// problemCallsFilter is the "Problem calls" button's filter. The Sevana MOS
+// term counts only calls PVQA analysed (sevana_mos 0 means not analysed), and
+// is left out when the dashboard hides Sevana MOS.
+func problemCallsFilter(sevana bool) string {
+	terms := []string{"warnings > 0", fmt.Sprintf("network_mos < %g", problemNetworkMos)}
+	if sevana {
+		terms = append(terms, fmt.Sprintf("(sevana_mos > 0 && sevana_mos < %g)", problemSevanaMos))
+	}
+	terms = append(terms, fmt.Sprintf("code >= %d", problemSipCode))
+	return strings.Join(terms, " || ")
+}
 
 type turnTakingPartyView struct {
 	StreamID      string

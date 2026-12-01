@@ -282,6 +282,7 @@ The same language over one row per Call-ID (`filter.SipCallNameMap`):
 | `sevana_mos`, `network_mos` | worst finished RTP stream of the call; Sevana counts only streams PVQA analysed, and is 0 when none was |
 | `agent_score` | highest turn-taking score of a party (0..1); the call matches nothing when it has no score |
 | `synthetic_score` | highest synthetic speech score of a finished RTP stream (0..1); likewise |
+| `warnings` | number of warnings (the ⚠ chips) in vq-core's latest call-health verdict; 0 when there are none or the call was not judged |
 
 `sevana_mos == 0` means "not analysed by PVQA", for streams and calls alike (a
 stream PVQA skipped is stored with 0). So `sevana_mos < x` also matches those;
@@ -292,3 +293,6 @@ use `sevana_mos > 0 && sevana_mos < x` for analysed but poor ones.
     status == "failed" || code >= 400
     network_mos < 4 && duration > 25000
     agent_score >= 0.7 || synthetic_score >= 0.5      # the "Voice agents" button
+    warnings > 0 || network_mos < 3.5 || (sevana_mos > 0 && sevana_mos < 2.5) || code >= 500
+                                                      # the "Problem calls" button
+                                                      # (without the Sevana term when the UI hides Sevana MOS)

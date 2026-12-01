@@ -26,6 +26,10 @@ var SipCallNameMap = map[string]string{
 	"agent_score": "(select max(json_extract(p.value, '$.score')) from rtpmon_turn_taking tt, json_each(tt.parties) p" +
 		" where tt.call_id = c.call_id and json_extract(p.value, '$.has_score'))",
 	"synthetic_score": "(select max(t.synthetic_score)" + callStreamsSQL,
+	// The number of warnings in vq-core's latest call-health verdict (the ⚠
+	// chips), 0 when the call has none or was not judged.
+	"warnings": "COALESCE((select json_array_length(h.warnings) from rtpmon_call_health h" +
+		" where h.call_id = c.call_id order by h.id desc limit 1), 0)",
 }
 
 // BuildSipCallWhere compiles a SIP calls filter expression into a

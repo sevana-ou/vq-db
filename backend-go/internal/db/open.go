@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -21,10 +22,13 @@ import (
 // another connection has committed: SQLite returns SQLITE_BUSY_SNAPSHOT (517)
 // immediately, which busy_timeout does not retry.
 //
-// auto_vacuum(2) (INCREMENTAL) comes first: a new database takes it on before
-// its first table, so the cleanup worker can shrink the file (vacuum.go). On an
-// existing database without auto-vacuum it is a no-op until
-// ConvertToIncrementalVacuum's VACUUM applies it.
+// auto_vacuum is NOT a DSN pragma for a file database: setting it to full or
+// incremental opens a write transaction, so every new pooled connection --
+// the HTTP handlers' reads included -- queued behind the ingest writer and,
+// past busy_timeout, failed the read with "database is locked (5)". Open sets
+// it once, on a database that has no tables yet (initAutoVacuum), so the
+// cleanup worker can shrink the file (vacuum.go); an existing database without
+// auto-vacuum is converted by ConvertToIncrementalVacuum.
 //
 // PostgreSQL and MySQL DSNs are produced by SOCIToDSN, but their drivers are not
 // blank-imported here; wire them in when those engines are actually deployed.
@@ -56,7 +60,38 @@ func Open(engine, connection string) (*sql.DB, error) {
 		conn.Close()
 		return nil, err
 	}
+	if !memory {
+		if err := initAutoVacuum(conn); err != nil {
+			conn.Close()
+			return nil, err
+		}
+	}
 	return conn, nil
+}
+
+// initAutoVacuum gives a database without tables incremental auto-vacuum. The
+// journal_mode pragma has already written page 1, so the mode takes a VACUUM
+// to apply -- instant on an empty file. pragma and VACUUM share a connection.
+func initAutoVacuum(conn *sql.DB) error {
+	ctx := context.Background()
+	c, err := conn.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	var tables int
+	if err := c.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&tables); err != nil || tables > 0 {
+		return err
+	}
+	var mode int64
+	if err := c.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode == AutoVacuumIncremental {
+		return err
+	}
+	if _, err := c.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+		return err
+	}
+	_, err = c.ExecContext(ctx, "VACUUM")
+	return err
 }
 
 // sqliteParams returns the query string that applies the per-connection
@@ -66,5 +101,5 @@ func sqliteParams(dsn string) string {
 	if strings.Contains(dsn, "?") {
 		sep = "&"
 	}
-	return sep + "_pragma=auto_vacuum(2)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	return sep + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 }

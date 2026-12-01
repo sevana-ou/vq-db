@@ -71,3 +71,36 @@ func TestOpenFileBusyTimeoutOnEveryConnection(t *testing.T) {
 		}
 	}
 }
+
+// A read on a new pooled connection must not wait for the write lock: the
+// auto_vacuum DSN pragma made every connection open a write transaction, and
+// SIP list reads failed with "database is locked (5)" behind the ingest writer.
+func TestOpenFileReadOnNewConnectionDuringWrite(t *testing.T) {
+	conn, err := Open("sqlite3", "db="+filepath.Join(t.TempDir(), "t.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if mode, err := AutoVacuumMode(conn); err != nil || mode != AutoVacuumIncremental {
+		t.Fatalf("new database: auto_vacuum = %d (%v), want incremental", mode, err)
+	}
+	if _, err := conn.Exec("CREATE TABLE t (v INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conn.Begin() // _txlock=immediate: holds the write lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("INSERT INTO t VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	var n int
+	if err := conn.QueryRow("SELECT count(*) FROM t").Scan(&n); err != nil {
+		t.Fatalf("read on a new connection: %v", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("read waited %v for the writer", d)
+	}
+}

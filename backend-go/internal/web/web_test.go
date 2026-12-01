@@ -462,6 +462,10 @@ func TestSipCallsFilter(t *testing.T) {
 		{`synthetic_score >= 0.5`, false}, // no synthetic score: matches nothing
 		{`synthetic_score < 0.5`, false},
 		{`agent_score >= 0.7 || synthetic_score >= 0.5`, true},
+		{`warnings == 1`, true}, // one_way_audio
+		{`warnings > 1`, false},
+		{problemCallsFilter(true), true}, // by its warning only
+		{`network_mos < 3.5 || (sevana_mos > 0 && sevana_mos < 2.5) || code >= 500`, false},
 	}
 	for _, c := range cases {
 		code, body := get(t, app, "/ui/sip-calls?q="+url.QueryEscape(c.expr), nil)
@@ -551,6 +555,14 @@ func TestAgentChipAndSyntheticScore(t *testing.T) {
 	}
 	if _, body := get(t, app, "/ui/sip-calls", nil); !strings.Contains(body, "Voice agents</a>") || strings.Contains(body, "🤖 Synthetic voice") {
 		t.Error("sip calls: no Voice agents button, or a synthetic chip without a score")
+	}
+	// The button's link must carry the filter escaped once: html/template
+	// escapes a query value itself, so queryEsc there sent "%253E%253D".
+	if _, body := get(t, app, "/ui/sip-calls", nil); !strings.Contains(body, "?q=agent_score%20%3e%3d%200.7%20%7c%7c%20synthetic_score%20%3e%3d%200.5") {
+		t.Error("sip calls: Voice agents link does not carry the filter escaped once")
+	}
+	if code, body := get(t, app, "/ui/sip-calls?q=agent_score%20%3e%3d%200.7%20%7c%7c%20synthetic_score%20%3e%3d%200.5", nil); code != 200 || strings.Contains(body, "error-banner") {
+		t.Errorf("sip calls: Voice agents filter: code %d, error banner %v", code, strings.Contains(body, "error-banner"))
 	}
 	// The seeded stream has no synthetic score: no row for it on the stream page.
 	if _, body := get(t, app, "/ui/stream/lnk-1", nil); strings.Contains(body, "Synthetic speech score") {
@@ -650,5 +662,16 @@ func TestCallRecordingPlayer(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("call page missing %q", want)
 		}
+	}
+}
+
+func TestProblemCallsButton(t *testing.T) {
+	app := seededApp(t)
+	if _, body := get(t, app, "/ui/sip-calls", nil); !strings.Contains(body, "Problem calls</a>") ||
+		!strings.Contains(body, "?q=warnings%20%3e%200%20%7c%7c%20network_mos%20%3c%203.5%20%7c%7c%20%28sevana_mos%20%3e%200%20%26%26%20sevana_mos%20%3c%202.5%29%20%7c%7c%20code%20%3e%3d%20500") {
+		t.Error("sip calls: no Problem calls button, or its link is not the filter escaped once")
+	}
+	if f := problemCallsFilter(false); strings.Contains(f, "sevana_mos") {
+		t.Errorf("Sevana hidden, filter still uses it: %s", f)
 	}
 }

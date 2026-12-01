@@ -210,11 +210,16 @@ build without PVQA (version "... (no PVQA)"); the JSON API is unaffected. The `d
 most-recent calls) and `store-sip-filter` (persist only SIP-matching calls) —
 most useful with an in-memory DB (`connection: "db=:memory:"`) to keep bounded
 data in RAM without touching disk. `database.compact` (default on) keeps the
-SQLite file from growing forever: every connection asks for incremental
-auto-vacuum (DSN pragma in `open.go`), startup converts an older
+SQLite file from growing forever: `Open` gives a new (table-less) file
+incremental auto-vacuum once (`initAutoVacuum` in `open.go`), startup converts an older
 `auto_vacuum=NONE` file with a one-time `VACUUM` before the subscriber starts,
 and each cleanup sweep returns the freed pages in short steps
 (`internal/db/vacuum.go`). See `backend-go/README.md`.
+Never put `auto_vacuum` (or any pragma that writes) in the file DSN: DSN
+pragmas run on every new pooled connection, and a writing pragma makes each
+HTTP read wait for the ingest writer's lock and fail past `busy_timeout` with
+"database is locked (5) (SQLITE_BUSY)". The DSN keeps only `busy_timeout`,
+`journal_mode(WAL)` and `_txlock=immediate`.
 
 API conventions (see `docs/vq_db_api.md`, authoritative): GET-only endpoints,
 plain HTTP without auth (TLS termination is the deployer's problem). On failure
@@ -262,6 +267,11 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
   `call_id`s contain `@`, so path params are URL-decoded and ID/number
   lookups stay defensive (multiple ID keys, tolerant numeric parse). Keep
   that shape when adding parameterized routes.
+- In templates, put a value into a URL **query** as plain `{{.X}}` —
+  `html/template` escapes it there itself, so `{{queryEsc .X}}` in a query is
+  escaped twice (`>=` arrives as `%3E%3D` text and the filter fails to parse).
+  `queryEsc` is for path segments (`/ui/stream/{{queryEsc .id}}`) and non-URL
+  attributes such as `data-*`.
 - The "Copy JSON" button ships the backend's verbatim `json_report` string
   when present (`copyJSON` in `markdown.go`) — don't re-encode it.
 

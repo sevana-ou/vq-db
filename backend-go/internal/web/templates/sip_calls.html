@@ -7,8 +7,10 @@
     <input class="grow" type="text" name="q" value="{{.Data.Filter}}"
            placeholder="Filter (e.g. callee ~ &#34;9070000205&#34; &amp;&amp; {{if .Data.Sevana}}sevana_mos{{else}}network_mos{{end}} &lt; 3.8)">
     <button type="submit" class="primary">Apply</button>
-    <a class="btn" href="{{.Base}}/ui/sip-calls?q={{queryEsc .Data.AgentFilter}}"
+    <a class="btn" href="{{.Base}}/ui/sip-calls?q={{.Data.AgentFilter}}"
        title="Calls with an Agent or Synthetic voice mark: {{.Data.AgentFilter}}">🤖 Voice agents</a>
+    <a class="btn" href="{{.Base}}/ui/sip-calls?q={{.Data.ProblemFilter}}"
+       title="Calls with a warning, low MOS or a server error: {{.Data.ProblemFilter}}">⚠ Problem calls</a>
     {{if .Data.Filter}}<a class="btn" href="{{.Base}}/ui/sip-calls">Reset</a>{{end}}
   </form>
   <div id="table" hx-get="{{.SelfURL}}" hx-trigger="every 10s" hx-swap="innerHTML">
