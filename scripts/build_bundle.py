@@ -15,6 +15,8 @@ Produces:
   backend-go/dist/vq-db_<version>_<arch>.deb   the same as a Debian package
                                 (linux only, when dpkg-deb exists; --no-deb skips it)
   backend-go/dist/install.sh    a copy of the installer, so the two ship together
+  backend-go/dist/install-vq-db.sh and vq-monitor-db-go-latest-<os>-<arch>.tgz
+                                copies under the fixed names the one-line installer uses
 
 No venv, no wheels, no separate web assets: one static binary — the dashboard
 (internal/web, htmx) is compiled in via go:embed and served at /ui/.
@@ -148,6 +150,9 @@ def main() -> int:
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(pkg, arcname=name)
         stage_file(SELF_DIR / "install_bundle.sh", dist / "install.sh", 0o755)
+        # Fixed names for the one-line installer (f.sevana.biz).
+        stage_file(SELF_DIR / "install_bundle.sh", dist / "install-vq-db.sh", 0o755)
+        stage_file(archive, dist / f"vq-monitor-db-go-latest-{goos}-{goarch}.tgz", 0o644)
         deb = None
         if args.deb and goos == "linux":
             deb = build_deb(pkg, version, goarch, dist)

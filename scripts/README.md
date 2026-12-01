@@ -25,6 +25,14 @@ sudo systemctl enable --now vq-monitor-db-go
 journalctl -u vq-monitor-db-go -f
 ```
 
+Or in one line, from the published bundle (a version is optional; it also enables and
+starts the service):
+
+```sh
+curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash
+curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash -s -- 2.5.2
+```
+
 Installs under `/opt/vq-monitor-db-go` (dashboard port **9146**), running in
 parallel with any earlier C++/Python build. To smoke-test a bundle in place
 without installing, unpack it and run `./run_test.sh` (dashboard + local SQLite

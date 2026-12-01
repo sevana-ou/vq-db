@@ -14,10 +14,23 @@
 # binary. Idempotent — re-running upgrades in place (stops a running service,
 # replaces the binary, restarts).
 #
-# Usage (as root on the target host):
-#   sudo ./install.sh                                   # newest vq-monitor-db-go-*.tgz beside this script (or $PWD)
-#   sudo ./install.sh vq-monitor-db-go-2.1.3-linux-amd64.tgz
+# One line (downloads the bundle, then enables and starts the service):
+#   curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash
+#   curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash -s -- 2.5.2
+#
+# Local (as root on the target host):
+#   sudo ./install.sh                   # the unpacked bundle it sits in, else the newest
+#                                       # vq-monitor-db-go-*.tgz beside it (or in $PWD)
+#   sudo ./install.sh vq-monitor-db-go-2.5.2-linux-amd64.tgz
+#   sudo ./install.sh 2.5.2             # download that version ("latest" works too)
+#
+# Environment: VQ_BASEURL   download base URL  (default https://f.sevana.biz)
+#              VQ_VERSION   version to fetch   (or pass it as the argument)
 set -euo pipefail
+
+# Everything is in main(), called on the last line, so a truncated download runs nothing.
+main() {
+downloaded=no
 
 APP=/opt/vq-monitor-db-go
 BIN="$APP/bin"
@@ -28,23 +41,60 @@ UNIT="/etc/systemd/system/${SERVICE}.service"
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# 1. Resolve the bundle: explicit arg, else the newest vq-monitor-db-go-*.tgz
-#    next to this script or in the current directory ("the latest version").
-ARCHIVE="${1:-}"
-if [ -z "$ARCHIVE" ]; then
-    ARCHIVE="$(ls -t "$SELF_DIR"/vq-monitor-db-go-*.tgz ./vq-monitor-db-go-*.tgz 2>/dev/null | head -1 || true)"
+# 1. Resolve the bundle: an explicit file or version, the unpacked bundle this script
+#    is part of, the newest archive beside it, or (piped from curl) a download.
+BASEURL="${VQ_BASEURL:-https://f.sevana.biz}"
+ARG="${1:-}"
+WANT="${VQ_VERSION:-}"
+ARCHIVE=""
+SRC=""
+SELF_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
-[ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ] || {
-    echo "no vq-monitor-db-go-*.tgz found; pass one as an argument" >&2; exit 1; }
-echo ">> Installing from: $ARCHIVE"
-
-# 2. Unpack to a scratch dir and sanity-check it's really a bundle.
+if [ -n "$ARG" ]; then
+    if [ -f "$ARG" ]; then
+        ARCHIVE="$ARG"
+    elif [ "$ARG" = latest ] || [[ "$ARG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        WANT="$ARG"
+    else
+        echo "no such file, and not a version: $ARG" >&2; exit 1
+    fi
+fi
+if [ -z "$ARCHIVE" ] && [ -z "$WANT" ]; then
+    if [ -z "$SELF_DIR" ]; then
+        WANT=latest
+    elif [ -f "$SELF_DIR/bin/vq-db" ]; then
+        SRC="$SELF_DIR"
+    else
+        ARCHIVE="$(ls -t "$SELF_DIR"/vq-monitor-db-go-*.tgz ./vq-monitor-db-go-*.tgz 2>/dev/null | head -1 || true)"
+        [ -n "$ARCHIVE" ] || WANT=latest
+    fi
+fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-tar xzf "$ARCHIVE" -C "$TMP"
-SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'vq-monitor-db-go-*' | head -1)"
+if [ -z "$ARCHIVE" ] && [ -n "$WANT" ]; then
+    command -v curl >/dev/null 2>&1 || { echo "curl is required to download the bundle" >&2; exit 1; }
+    case "$(uname -m)" in
+        x86_64)  arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        *) echo "no vq-db bundle for $(uname -m)" >&2; exit 1 ;;
+    esac
+    URL="$BASEURL/vq-monitor-db-go-$WANT-linux-$arch.tgz"
+    echo ">> Downloading $URL"
+    curl -fsSL "$URL" -o "$TMP/bundle.tgz" || { echo "download failed: $URL" >&2; exit 1; }
+    ARCHIVE="$TMP/bundle.tgz"
+    downloaded=yes
+fi
+
+# 2. Unpack to a scratch dir and sanity-check it's really a bundle.
+if [ -z "$SRC" ]; then
+    echo ">> Installing from: $ARCHIVE"
+    tar xzf "$ARCHIVE" -C "$TMP"
+    SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'vq-monitor-db-go-*' | head -1)"
+else
+    echo ">> Installing from the unpacked bundle: $SRC"
+fi
 [ -f "${SRC:-}/bin/vq-db" ] || { echo "bundle missing bin/vq-db — not a vq-monitor-db-go bundle" >&2; exit 1; }
 
 # 3. Stop a running instance so the binary can be replaced atomically.
@@ -102,12 +152,18 @@ if [ "$fresh_config" = yes ]; then
   NOTE: a default config was just created. It connects to vq-core on the SAME
         bus ports as the other builds (9125/9127) but serves its OWN dashboard
         on port 9146. Edit ${ETC}/vq-monitor.cfg if those defaults clash with
-        your host, then start the service.
+        your host, then (re)start the service.
 EOF
 fi
-if [ "$was_active" = no ]; then
+if [ "$was_active" = no ] && [ "$downloaded" = yes ]; then
+    systemctl enable --now "$SERVICE"
+    echo "  logs:   journalctl -u ${SERVICE} -f"
+elif [ "$was_active" = no ]; then
     cat <<EOF
   start:  systemctl enable --now ${SERVICE}
   logs:   journalctl -u ${SERVICE} -f
 EOF
 fi
+}
+
+main "$@"
