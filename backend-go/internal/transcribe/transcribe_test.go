@@ -142,7 +142,8 @@ func setup(t *testing.T, svc Transcriber, opt Options) (*db.Writer, *Worker) {
 	if err := w.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
-	worker := NewWorker(conn, svc, opt)
+	opt.NewClient = func(api.TranscriberSettings) Transcriber { return svc }
+	worker := NewWorker(conn, api.TranscriberSettings{Enabled: true, Model: "parakeet"}, opt)
 	w.SetOnFinal(worker.NoteFinal)
 	worker.Start()
 	t.Cleanup(worker.Stop)
@@ -186,7 +187,7 @@ func waitTranscript(t *testing.T, w *db.Writer, link string) api.Transcript {
 
 func TestWorkerTranscribesFinishedStream(t *testing.T) {
 	svc := &fakeService{}
-	w, worker := setup(t, svc, Options{Model: "parakeet", MinDuration: time.Second, Chunk: 3 * time.Second})
+	w, worker := setup(t, svc, Options{MinDuration: time.Second, Chunk: 3 * time.Second})
 	stream(t, w, "s1", tone(2, 8000), tone(2.5, 8000))
 	tr := waitTranscript(t, w, "s1")
 	if tr.Status != api.TranscriptDone || tr.Model != "parakeet" || tr.StartMs != 1000 || tr.DurationMs != 4500 {
@@ -251,8 +252,68 @@ func TestWorkerStoresErrorAfterRetries(t *testing.T) {
 }
 
 func TestEnqueueDeduplicates(t *testing.T) {
-	worker := NewWorker(nil, &fakeService{}, Options{})
+	svc := &fakeService{}
+	newClient := func(api.TranscriberSettings) Transcriber { return svc }
+	if n := NewWorker(nil, api.TranscriberSettings{}, Options{NewClient: newClient}).Enqueue([]int64{1}); n != 0 {
+		t.Errorf("disabled worker queued %d", n)
+	}
+	worker := NewWorker(nil, api.TranscriberSettings{Enabled: true}, Options{NewClient: newClient})
 	if n := worker.Enqueue([]int64{1, 1, 2}); n != 2 || !worker.Queued(1) || !worker.Queued(2) || worker.Queued(3) {
 		t.Errorf("enqueued %d", n)
+	}
+}
+
+func TestSettingsSavedOnDashboardWinAndReset(t *testing.T) {
+	svc := &fakeService{}
+	w, worker := setup(t, svc, Options{UIEditable: true})
+	if s := worker.Settings(); !s.Enabled || s.FromUI || s.Mode != "auto" {
+		t.Fatalf("config settings: %+v", s)
+	}
+	if err := worker.SaveSettings(api.TranscriberSettings{Enabled: true, URL: "ftp://x"}); err == nil {
+		t.Error("ftp URL accepted")
+	}
+	openai := api.TranscriberSettings{Enabled: true, Mode: "manual", URL: " https://api.openai.com/v1/audio/transcriptions ",
+		Model: "whisper-1", APIKey: "sk-test"}
+	if err := worker.SaveSettings(openai); err != nil {
+		t.Fatal(err)
+	}
+	if s := worker.Settings(); !s.FromUI || s.URL != "https://api.openai.com/v1/audio/transcriptions" || s.APIKey != "sk-test" || s.Mode != "manual" {
+		t.Fatalf("saved: %+v", s)
+	}
+	// a restart reads them back
+	again := NewWorker(w.DB(), api.TranscriberSettings{Enabled: false}, Options{UIEditable: true,
+		NewClient: func(api.TranscriberSettings) Transcriber { return svc }})
+	if s := again.Settings(); !s.FromUI || s.Model != "whisper-1" || !s.Enabled {
+		t.Fatalf("after restart: %+v", s)
+	}
+	// manual mode: a finished stream is not queued on its own
+	stream(t, w, "s1", tone(2, 8000))
+	time.Sleep(50 * time.Millisecond)
+	if ts, _ := api.GetTranscripts(w.DB(), []string{"s1"}); len(ts) != 0 || svc.calls.Load() != 0 {
+		t.Errorf("manual mode transcribed on its own: %v", ts)
+	}
+	if err := again.ResetSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if s := again.Settings(); s.FromUI || s.Enabled {
+		t.Errorf("after reset: %+v", s)
+	}
+}
+
+func TestSettingsLocked(t *testing.T) {
+	_, worker := setup(t, &fakeService{}, Options{})
+	if err := worker.SaveSettings(api.TranscriberSettings{}); err != ErrLocked {
+		t.Errorf("save: %v", err)
+	}
+	if err := worker.ResetSettings(); err != ErrLocked {
+		t.Errorf("reset: %v", err)
+	}
+}
+
+func TestTestSendsASecond(t *testing.T) {
+	svc := &fakeService{}
+	_, worker := setup(t, svc, Options{})
+	if text, err := worker.Test(context.Background()); err != nil || text != "hello" || svc.calls.Load() != 1 {
+		t.Errorf("test: %q %v", text, err)
 	}
 }

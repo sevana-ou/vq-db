@@ -2,7 +2,8 @@
 // does not run a speech model itself (the binary stays CGo-free): it sends a
 // finished stream's audio, as 16 kHz mono WAV, to an external speech-to-text
 // service speaking the OpenAI-compatible POST /v1/audio/transcriptions (the
-// NVIDIA Parakeet NIM, scripts/parakeet_server.py, ...) and stores the text in
+// OpenAI, the vq-transcribe service (NVIDIA Parakeet), the Parakeet NIM, Groq,
+// ...) and stores the text in
 // rtpmon_transcripts.
 package transcribe
 

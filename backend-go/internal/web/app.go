@@ -43,6 +43,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /ui/track/remove", a.trackRemove)
 	mux.HandleFunc("POST /ui/track/clear", a.trackClear)
 	mux.HandleFunc("POST /ui/transcribe", a.transcribe)
+	mux.HandleFunc("GET /ui/transcriber", a.transcriberPage)
+	mux.HandleFunc("POST /ui/transcriber/save", a.transcriberSave)
+	mux.HandleFunc("POST /ui/transcriber/reset", a.transcriberReset)
+	mux.HandleFunc("POST /ui/transcriber/test", a.transcriberTest)
 	mux.Handle("GET /ui/static/", http.StripPrefix("/ui", staticHandler()))
 	return mux
 }

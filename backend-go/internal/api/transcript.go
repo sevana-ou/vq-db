@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -12,14 +13,49 @@ import (
 // internal/transcribe into rtpmon_transcripts and read here for the API and
 // the dashboard.
 
-// Transcriber is the transcription worker as the API sees it (a
-// *transcribe.Worker); nil when transcriber.enabled is off.
+// TranscriberSettings is where and how audio is sent for transcription: the
+// config file's `transcriber:` block, unless an admin saved others on the
+// dashboard (FromUI). Any OpenAI-compatible /v1/audio/transcriptions works:
+// OpenAI, vq-transcribe (Parakeet), the Parakeet NIM, Groq, ...
+type TranscriberSettings struct {
+	Enabled  bool   `json:"enabled"`
+	Mode     string `json:"mode"` // "auto" | "manual"
+	URL      string `json:"url"`
+	Model    string `json:"model"`
+	Language string `json:"language"`
+	APIKey   string `json:"api_key"`
+	FromUI   bool   `json:"-"`
+}
+
+// Transcriber is the transcription worker as the API and the dashboard see
+// it (a *transcribe.Worker). Always set in the daemon, also while disabled, so
+// the dashboard can turn it on; nil in tests that do not need it.
 type Transcriber interface {
+	// Enabled reports whether streams are transcribed at all.
+	Enabled() bool
 	// Enqueue asks for the given db stream ids to be transcribed (again);
-	// returns how many were queued.
+	// returns how many were queued (none while disabled).
 	Enqueue(streamIDs []int64) int
 	// Queued reports whether a stream is waiting for, or in, transcription.
 	Queued(streamID int64) bool
+	// Settings returns the settings in force, API key included: never send
+	// the key to a browser.
+	Settings() TranscriberSettings
+	// SaveSettings stores settings made on the dashboard and applies them.
+	SaveSettings(TranscriberSettings) error
+	// ResetSettings drops the dashboard's settings: the config file's apply.
+	ResetSettings() error
+	// Test sends a second of audio with the settings in force and returns
+	// what came back.
+	Test(ctx context.Context) (string, error)
+	// UIEditable reports whether the dashboard may change the settings
+	// (transcriber.ui-settings).
+	UIEditable() bool
+}
+
+// transcriberOn reports whether streams are being transcribed.
+func (a *App) transcriberOn() bool {
+	return a.deps.Transcriber != nil && a.deps.Transcriber.Enabled()
 }
 
 // TranscriptSegment is a piece of a transcript, timed in ms from the
@@ -234,7 +270,7 @@ func (a *App) transcript(w http.ResponseWriter, r *http.Request) {
 	}
 	body := a.envelope()
 	body["stream_id"] = linkID
-	body["enabled"] = a.deps.Transcriber != nil
+	body["enabled"] = a.transcriberOn()
 	body["has_audio"] = len(ids[linkID]) > 0
 	body["queued"] = a.queued(ids[linkID])
 	body["transcript"] = nil

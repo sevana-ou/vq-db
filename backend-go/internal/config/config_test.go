@@ -335,7 +335,7 @@ func TestParseAlarms(t *testing.T) {
 func TestTranscriberDefaultsOff(t *testing.T) {
 	cfg := parse(map[string]any{})
 	tr := cfg.Transcriber
-	if tr.Enabled || tr.Mode != "auto" || tr.URL != DefaultTranscriberURL || tr.ChunkS != 300 || tr.MinDurationS != 1 {
+	if tr.Enabled || tr.Mode != "auto" || tr.URL != DefaultTranscriberURL || tr.ChunkS != 300 || tr.MinDurationS != 1 || !tr.UISettings {
 		t.Fatalf("defaults = %+v", tr)
 	}
 }
@@ -344,12 +344,12 @@ func TestTranscriberParsed(t *testing.T) {
 	cfg := parse(map[string]any{"transcriber": map[string]any{
 		"enabled": true, "mode": "manual", "url": "http://gpu:9000/v1/audio/transcriptions",
 		"model": "nvidia/parakeet-tdt-0.6b-v3", "language": "uk", "api-key": "k",
-		"timeout": "2m", "min-duration": "3s", "max-duration": "1h", "chunk": "120s",
+		"timeout": "2m", "min-duration": "3s", "max-duration": "1h", "chunk": "120s", "ui-settings": false,
 	}})
 	tr := cfg.Transcriber
 	if !tr.Enabled || tr.Mode != "manual" || tr.URL != "http://gpu:9000/v1/audio/transcriptions" ||
 		tr.Model != "nvidia/parakeet-tdt-0.6b-v3" || tr.Language != "uk" || tr.APIKey != "k" ||
-		tr.TimeoutS != 120 || tr.MinDurationS != 3 || tr.MaxDurationS != 3600 || tr.ChunkS != 120 {
+		tr.TimeoutS != 120 || tr.MinDurationS != 3 || tr.MaxDurationS != 3600 || tr.ChunkS != 120 || tr.UISettings {
 		t.Fatalf("parsed = %+v", tr)
 	}
 	if !parse(map[string]any{"transcriber": true}).Transcriber.Enabled {

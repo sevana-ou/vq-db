@@ -600,7 +600,16 @@ The dashboard's call page plays it in a "Call recording" card (with downloads, m
 
 ## Transcripts
 
-vq-db can turn the stored audio of a stream into text. It does not run a speech model itself: it sends the audio to an external speech-to-text service through the OpenAI-compatible `POST /v1/audio/transcriptions` (multipart `file`, `response_format`, optional `model` / `language`, optional bearer key). The NVIDIA Parakeet NIM and `scripts/parakeet_server.py` (NeMo, `nvidia/parakeet-tdt-0.6b-v3` by default) both serve it. **Off by default**: nothing leaves vq-db unless `transcriber.enabled` is on.
+vq-db can turn the stored audio of a stream into text. It does not run a speech model itself: it sends the audio to an external speech-to-text service through the OpenAI-compatible `POST /v1/audio/transcriptions` (multipart `file`, `response_format`, optional `model` / `language`, optional bearer key). Providers that serve it:
+
+| Provider | `url` | `model` | Notes |
+| -------- | ----- | ------- | ----- |
+| vq-transcribe (self-hosted NVIDIA Parakeet; repo `sevana_ou/vq-transcribe`) | `http://127.0.0.1:9000/v1/audio/transcriptions` | ignored | audio stays on your hosts; timed lines |
+| OpenAI | `https://api.openai.com/v1/audio/transcriptions` | `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` | `api-key` required; `whisper-1` gives timed lines, the gpt-4o models one line per piece (they refuse `verbose_json`, vq-db falls back to `json`) |
+| Groq | `https://api.groq.com/openai/v1/audio/transcriptions` | `whisper-large-v3-turbo` | `api-key` required |
+| NVIDIA Parakeet NIM | the container's `/v1/audio/transcriptions` | | |
+
+**Off by default**: nothing leaves vq-db unless the transcriber is enabled. Sending audio to an external provider sends call content out of your network.
 
 ```yaml
 transcriber:
@@ -614,7 +623,10 @@ transcriber:
     min-duration: 1s       # less audio is not sent (stored as skipped)
     max-duration: 2h       # nor more
     chunk:        300s     # longer audio goes in pieces of about this, cut at a quiet moment
+    ui-settings:  true     # false: the dashboard's Transcriber page is read-only
 ```
+
+The **dashboard's Transcriber page** (`/ui/transcriber`) shows and changes `enabled`, `mode`, `url`, `model`, `language` and `api-key`, and has a button that sends a one-second test tone. Settings saved there are stored in the database (`rtpmon_property` row `transcriber.settings`, the API key in clear text) and replace the config file's block, also after a restart, until "Use the config file's settings" is pressed. The page never shows the stored key, only its last four characters. A URL with another host than the key was entered for drops the key. The forms refuse cross-site posts. The dashboard has no login, so anyone who reaches it can redirect the audio. Put it behind authentication, or set `transcriber.ui-settings: false`, which makes the page read-only.
 
 Only streams with audio in `rtpmon_audio` can be transcribed, that is the streams vq-core decoded and published audio for (`server.publish-audio`, see the AGENTS.md "Decoded audio" note). A stream is transcribed once, about 5 s after its final report is stored (`mode: auto`), from all its stored chunks laid on its timeline and converted to 16 kHz mono WAV; a call in progress has no transcript yet. One request runs at a time. Digital silence is not sent (`silent`). While the service is unreachable or answers 5xx / 429 a stream is retried five times over about 8 minutes, then stored as `error`; the dashboard's button sends it again. vq-db asks for `verbose_json` (timed segments) and falls back to `json` for good when the service refuses it; without timestamps a piece of audio is one segment. A stream finishing while 1024 streams wait is not queued (log line `transcriber queue full`).
 
@@ -645,7 +657,7 @@ The dashboard shows a "Transcript" card on the stream page, and on the SIP call 
 }
 ```
 
-`transcript` is `null` until the stream is transcribed. `status`: `done` (`text` may be empty when no speech was recognised), `silent`, `skipped` (`error` says why), `error` (`error` holds the service's answer). `start_ms` is the capture time (UNIX ms) the audio starts at; segment times are ms from it. `422` without `link_id`.
+`enabled` is whether streams are transcribed now. `transcript` is `null` until the stream is transcribed. `status`: `done` (`text` may be empty when no speech was recognised), `silent`, `skipped` (`error` says why), `error` (`error` holds the service's answer). `start_ms` is the capture time (UNIX ms) the audio starts at; segment times are ms from it. `422` without `link_id`.
 
 ## Voice-agent and synthetic-speech estimates
 

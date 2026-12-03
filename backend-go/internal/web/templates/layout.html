@@ -37,6 +37,7 @@
       <a href="{{.Base}}/ui/sip-calls" class="{{if eq .Nav "sip-calls"}}active{{end}}">SIP calls</a>
       <a href="{{.Base}}/ui/track" class="{{if eq .Nav "track"}}active{{end}}">Track list</a>
       <a href="{{.Base}}/ui/alarms" class="{{if eq .Nav "alarms"}}active{{end}}">Alarms</a>
+      <a href="{{.Base}}/ui/transcriber" class="{{if eq .Nav "transcriber"}}active{{end}}">Transcriber</a>
     </nav>
     <div class="sidebar-foot">
       <button type="button" id="theme-toggle" title="Toggle theme">◐</button>
@@ -77,7 +78,7 @@
     <input type="hidden" name="back" value="{{.Back}}">
     <button type="submit">{{.ButtonTxt}}</button>
   </form>{{end}}
-  {{if not .On}}<p class="muted transcript-meta">The transcriber is off (transcriber.enabled in the config); stored transcripts stay visible.</p>{{end}}
+  {{if not .On}}<p class="muted transcript-meta">The transcriber is off: turn it on on the <a href="{{$base}}/ui/transcriber">Transcriber</a> page. Stored transcripts stay visible.</p>{{end}}
 </div>
 {{end}}{{end}}
 

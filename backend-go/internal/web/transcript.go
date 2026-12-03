@@ -91,6 +91,11 @@ func transcriptMeta(ts []api.Transcript) string {
 	return strings.Join(parts, " · ")
 }
 
+// transcriberOn reports whether streams are being transcribed.
+func (a *App) transcriberOn() bool {
+	return a.deps.Transcriber != nil && a.deps.Transcriber.Enabled()
+}
+
 // streamTranscriptView builds the stream page's transcript card; nil when the
 // transcriber is off and the stream has no transcript.
 func (a *App) streamTranscriptView(linkID, back string) *transcriptView {
@@ -100,7 +105,7 @@ func (a *App) streamTranscriptView(linkID, back string) *transcriptView {
 	}
 	ids, _ := api.StreamAudioIDs(a.deps.DB, []string{linkID})
 	t, has := ts[linkID]
-	v := &transcriptView{On: a.deps.Transcriber != nil, HasAudio: len(ids[linkID]) > 0, Back: back}
+	v := &transcriptView{On: a.transcriberOn(), HasAudio: len(ids[linkID]) > 0, Back: back}
 	if !v.On && !has {
 		return nil
 	}
@@ -142,7 +147,7 @@ func (a *App) callTranscriptView(callID, back string) *transcriptView {
 		linkIDs = append(linkIDs, link)
 	}
 	sort.Strings(linkIDs)
-	v := &transcriptView{On: a.deps.Transcriber != nil, HasAudio: len(ids) > 0, Done: len(ts) > 0, Back: back}
+	v := &transcriptView{On: a.transcriberOn(), HasAudio: len(ids) > 0, Done: len(ts) > 0, Back: back}
 	if len(ts) == 0 && (!v.On || !v.HasAudio) {
 		return nil
 	}
@@ -216,7 +221,7 @@ func (a *App) transcribe(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(back, "/ui/") || strings.ContainsAny(back, "\\\r\n") {
 		back = "/ui/summary"
 	}
-	if a.deps.Transcriber != nil {
+	if a.transcriberOn() {
 		if ids, err := api.StreamAudioIDs(a.deps.DB, r.Form["link_id"]); err == nil {
 			var all []int64
 			for _, l := range ids {

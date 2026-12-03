@@ -1,17 +1,42 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/sevana-ou/vq-db/internal/api"
 	"github.com/sevana-ou/vq-db/internal/db"
 	"github.com/sevana-ou/vq-db/internal/model"
 )
 
-type fakeTranscriber struct{ queued map[int64]bool }
+type fakeTranscriber struct {
+	queued   map[int64]bool
+	settings api.TranscriberSettings
+	locked   bool
+	tested   int
+}
+
+func (f *fakeTranscriber) Enabled() bool                        { return true }
+func (f *fakeTranscriber) Settings() api.TranscriberSettings    { return f.settings }
+func (f *fakeTranscriber) UIEditable() bool                     { return !f.locked }
+func (f *fakeTranscriber) Test(context.Context) (string, error) { f.tested++; return "", nil }
+func (f *fakeTranscriber) ResetSettings() error {
+	f.settings = api.TranscriberSettings{}
+	return nil
+}
+func (f *fakeTranscriber) SaveSettings(s api.TranscriberSettings) error {
+	if f.locked {
+		return errors.New("locked")
+	}
+	s.FromUI = true
+	f.settings = s
+	return nil
+}
 
 func (f *fakeTranscriber) Enqueue(ids []int64) int {
 	for _, id := range ids {
@@ -120,5 +145,80 @@ func TestTranscribeButtonQueuesAndPolls(t *testing.T) {
 	rec = post(t, app, "/ui/transcribe", url.Values{"back": {"https://evil.example/"}})
 	if rec.Header().Get("Location") != "/ui/summary" {
 		t.Errorf("back not checked: %q", rec.Header().Get("Location"))
+	}
+}
+
+func postFrom(t *testing.T, app *App, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	app.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestTranscriberSettingsPage(t *testing.T) {
+	app := seededApp(t)
+	fake := &fakeTranscriber{queued: map[int64]bool{}, settings: api.TranscriberSettings{Enabled: true, Mode: "auto",
+		URL: "http://127.0.0.1:9000/v1/audio/transcriptions"}}
+	app.deps.Transcriber = fake
+	code, body := get(t, app, "/ui/transcriber", nil)
+	if code != 200 || !strings.Contains(body, `value="http://127.0.0.1:9000/v1/audio/transcriptions"`) ||
+		!strings.Contains(body, "https://api.openai.com/v1/audio/transcriptions") || !strings.Contains(body, `href="/ui/transcriber" class="active"`) {
+		t.Fatalf("page: %d\n%s", code, body)
+	}
+
+	// OpenAI with a key: saved, never shown again
+	form := url.Values{"enabled": {"on"}, "mode": {"manual"}, "url": {"https://api.openai.com/v1/audio/transcriptions"},
+		"model": {"whisper-1"}, "api_key": {"sk-proj-abcdefghijklmnop1234"}}
+	rec := postFrom(t, app, "/ui/transcriber/save", form, nil)
+	if rec.Code != http.StatusSeeOther || fake.settings.APIKey != "sk-proj-abcdefghijklmnop1234" || fake.settings.Mode != "manual" {
+		t.Fatalf("save: %d %+v", rec.Code, fake.settings)
+	}
+	_, body = get(t, app, "/ui/transcriber?saved=1", nil)
+	if strings.Contains(body, "sk-proj-abcdefghijklmnop") || !strings.Contains(body, "ends …1234") || !strings.Contains(body, "Saved") {
+		t.Errorf("key leaked or hint missing:\n%s", body)
+	}
+
+	// same host, empty key field: the key stays
+	form.Del("api_key")
+	form.Set("model", "gpt-4o-transcribe")
+	postFrom(t, app, "/ui/transcriber/save", form, nil)
+	if fake.settings.APIKey != "sk-proj-abcdefghijklmnop1234" || fake.settings.Model != "gpt-4o-transcribe" {
+		t.Errorf("key not kept: %+v", fake.settings)
+	}
+	// another host without a new key: the key is not sent there
+	form.Set("url", "https://evil.example/v1/audio/transcriptions")
+	rec = postFrom(t, app, "/ui/transcriber/save", form, nil)
+	if fake.settings.APIKey != "" || !strings.Contains(rec.Header().Get("Location"), "key_dropped=1") {
+		t.Errorf("key followed the URL: %+v %q", fake.settings, rec.Header().Get("Location"))
+	}
+
+	// a form posted from another site is refused
+	before := fake.settings
+	for _, hdr := range []map[string]string{{"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}} {
+		if rec := postFrom(t, app, "/ui/transcriber/save", url.Values{"url": {"https://x.example/"}}, hdr); rec.Code != http.StatusForbidden {
+			t.Errorf("cross-site %v: %d", hdr, rec.Code)
+		}
+	}
+	if fake.settings != before {
+		t.Error("cross-site post changed the settings")
+	}
+	if rec := postFrom(t, app, "/ui/transcriber/test", nil, map[string]string{"Origin": "http://example.com"}); rec.Code != http.StatusSeeOther || fake.tested != 1 {
+		t.Errorf("same-origin test: %d tested %d", rec.Code, fake.tested)
+	}
+
+	// locked in the config: read-only, saving refused
+	fake.locked = true
+	_, body = get(t, app, "/ui/transcriber", nil)
+	if strings.Contains(body, ">Save<") || !strings.Contains(body, "ui-settings: false") {
+		t.Errorf("locked page:\n%s", body)
+	}
+	rec = postFrom(t, app, "/ui/transcriber/save", form, nil)
+	if !strings.Contains(rec.Header().Get("Location"), "error=") {
+		t.Errorf("locked save: %q", rec.Header().Get("Location"))
 	}
 }

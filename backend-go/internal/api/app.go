@@ -62,7 +62,7 @@ type Deps struct {
 	// Alarms returns the alarm rules' state and the latest `events` state
 	// changes (internal/alarm, wired in main). May be nil.
 	Alarms func(events int) AlarmView
-	// Transcriber queues streams for speech-to-text; nil when disabled.
+	// Transcriber queues streams for speech-to-text and holds its settings.
 	Transcriber Transcriber
 	StaticDir   string
 	// UI is the embedded dashboard handler (internal/web). When set it owns

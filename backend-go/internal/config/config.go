@@ -121,19 +121,21 @@ func defaults() Config {
 			MinDurationS: 1,
 			MaxDurationS: 7200,
 			ChunkS:       300,
+			UISettings:   true,
 		},
 	}
 }
 
 // DefaultTranscriberURL is where vq-db sends audio when transcriber.url is not
 // set: an OpenAI-compatible transcription endpoint on the same host (the
-// Parakeet NIM's port, and scripts/parakeet_server.py's default).
+// Parakeet NIM's port, and vq-transcribe's default).
 const DefaultTranscriberURL = "http://127.0.0.1:9000/v1/audio/transcriptions"
 
 // TranscriberConfig is the `transcriber:` block: vq-db sends the decoded audio
 // of finished streams to an external speech-to-text service (an
 // OpenAI-compatible POST /v1/audio/transcriptions, e.g. NVIDIA Parakeet) and
-// stores the text. Nothing is sent unless Enabled.
+// stores the text. Nothing is sent unless Enabled. The dashboard may override
+// the service settings (see UISettings).
 type TranscriberConfig struct {
 	Enabled bool
 	// Mode: "auto" transcribes every finished stream that has stored audio;
@@ -150,6 +152,10 @@ type TranscriberConfig struct {
 	MaxDurationS int
 	// Audio longer than this is sent in pieces, cut at a quiet moment.
 	ChunkS int
+	// UISettings (transcriber.ui-settings, default true) lets the dashboard's
+	// Transcriber page change enabled / mode / url / model / language /
+	// api-key; what it saves replaces this block until reset there.
+	UISettings bool
 }
 
 var durationRe = regexp.MustCompile(`(?i)^\s*(\d+)\s*(ms|s|m|h|d)?\s*$`)
@@ -480,6 +486,7 @@ func parseTranscriber(t *TranscriberConfig, v any) {
 	t.Model = strings.TrimSpace(asString(m["model"]))
 	t.Language = strings.TrimSpace(asString(m["language"]))
 	t.APIKey = asString(m["api-key"])
+	t.UISettings = asBool(m["ui-settings"], true)
 	durations := []struct {
 		key string
 		dst *int

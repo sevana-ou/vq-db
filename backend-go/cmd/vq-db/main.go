@@ -193,9 +193,7 @@ func run() int {
 	if control != nil {
 		deps.Control = control
 	}
-	if transcriber != nil {
-		deps.Transcriber = transcriber
-	}
+	deps.Transcriber = transcriber
 	if cfg.DashboardRoot != "" {
 		slog.Info("dashboard.root is deprecated and ignored — the dashboard is embedded in the binary", "root", cfg.DashboardRoot)
 	}
@@ -227,9 +225,7 @@ func run() int {
 	if alarms != nil {
 		alarms.engine.Start(alarmCheckEvery)
 	}
-	if transcriber != nil {
-		transcriber.Start()
-	}
+	transcriber.Start()
 
 	server := &http.Server{
 		Addr:    net.JoinHostPort(cfg.DashboardHost, strconv.Itoa(cfg.DashboardPort)),
@@ -264,9 +260,7 @@ func run() int {
 	if trackSync != nil {
 		trackSync.Stop()
 	}
-	if transcriber != nil {
-		transcriber.Stop()
-	}
+	transcriber.Stop()
 	if alarms != nil {
 		alarms.engine.Stop()
 		alarms.commands.Close()
@@ -332,27 +326,24 @@ func loadDetectorThresholds(path string) {
 	slog.Info("detector thresholds loaded", "pvqa_config", path, "detectors", len(thresholds))
 }
 
-// buildTranscriber builds the speech-to-text worker when transcriber.enabled
-// is on; nil otherwise. In auto mode every stored final report queues its
-// stream.
+// buildTranscriber builds the speech-to-text worker. It exists also while
+// disabled, so the dashboard's Transcriber page can turn it on; it sends
+// nothing until enabled. The writer reports every stored final report to it;
+// the worker queues the stream only when enabled in auto mode.
 func buildTranscriber(cfg *config.Config, conn *sql.DB, writer *db.Writer) *transcribe.Worker {
 	tc := cfg.Transcriber
-	if !tc.Enabled {
-		return nil
-	}
-	client := transcribe.NewClient(tc.URL, tc.Model, tc.Language, tc.APIKey, time.Duration(tc.TimeoutS)*time.Second)
-	w := transcribe.NewWorker(conn, client, transcribe.Options{
-		Model:       tc.Model,
+	file := api.TranscriberSettings{Enabled: tc.Enabled, Mode: tc.Mode, URL: tc.URL, Model: tc.Model,
+		Language: tc.Language, APIKey: tc.APIKey}
+	w := transcribe.NewWorker(conn, file, transcribe.Options{
 		MinDuration: time.Duration(tc.MinDurationS) * time.Second,
 		MaxDuration: time.Duration(tc.MaxDurationS) * time.Second,
 		Chunk:       time.Duration(tc.ChunkS) * time.Second,
+		Timeout:     time.Duration(tc.TimeoutS) * time.Second,
 		Settle:      5 * time.Second,
 		Retries:     5,
+		UIEditable:  tc.UISettings,
 	})
-	if tc.Mode == "auto" {
-		writer.SetOnFinal(w.NoteFinal)
-	}
-	slog.Info("transcriber enabled", "mode", tc.Mode, "url", tc.URL, "model", tc.Model, "language", tc.Language)
+	writer.SetOnFinal(w.NoteFinal)
 	return w
 }
 

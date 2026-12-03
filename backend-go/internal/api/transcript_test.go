@@ -1,13 +1,37 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/sevana-ou/vq-db/internal/db"
 	"github.com/sevana-ou/vq-db/internal/model"
 )
 
-type fakeTranscriber struct{ queued map[int64]bool }
+type fakeTranscriber struct {
+	queued   map[int64]bool
+	settings TranscriberSettings
+	locked   bool
+	tested   int
+}
+
+func (f *fakeTranscriber) Enabled() bool                        { return true }
+func (f *fakeTranscriber) Settings() TranscriberSettings        { return f.settings }
+func (f *fakeTranscriber) UIEditable() bool                     { return !f.locked }
+func (f *fakeTranscriber) Test(context.Context) (string, error) { f.tested++; return "", nil }
+func (f *fakeTranscriber) ResetSettings() error {
+	f.settings = TranscriberSettings{}
+	return nil
+}
+func (f *fakeTranscriber) SaveSettings(s TranscriberSettings) error {
+	if f.locked {
+		return errors.New("locked")
+	}
+	s.FromUI = true
+	f.settings = s
+	return nil
+}
 
 func (f *fakeTranscriber) Enqueue(ids []int64) int {
 	for _, id := range ids {
