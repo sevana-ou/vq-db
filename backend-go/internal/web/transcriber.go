@@ -10,7 +10,7 @@ import (
 	"github.com/sevana-ou/vq-db/internal/api"
 )
 
-// The Transcriber page: where the speech-to-text audio goes (any
+// The admin panel's Transcription service page: where the speech-to-text audio goes (any
 // OpenAI-compatible /v1/audio/transcriptions), with its API key. Saved
 // settings replace the config file's `transcriber:` block until reset; the
 // API key never goes back to the browser.
@@ -41,14 +41,14 @@ func keyHint(key string) string {
 
 func (a *App) transcriberPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	data := map[string]any{"Presets": transcriberPresets}
+	data := a.adminData("transcriber")
+	data["Presets"] = transcriberPresets
 	if t := a.deps.Transcriber; t != nil {
 		s := t.Settings()
 		data["Available"] = true
-		// editing needs the admin password configured (requireAdmin then
-		// made sure this is an admin) and ui-settings on
+		// editing needs the admin password configured (adminGate then made
+		// sure this is an admin) and ui-settings on
 		data["Editable"] = t.UIEditable() && a.auth.configured()
-		data["NoPassword"] = !a.auth.configured()
 		data["S"] = s
 		data["KeyHint"] = keyHint(s.APIKey)
 	}
@@ -60,7 +60,7 @@ func (a *App) transcriberPage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := q["test_ok"]; ok {
 		data["Tested"] = true
 	}
-	a.render(w, r, "transcriber.html", pageData{Nav: "transcriber", Title: "Transcriber", Data: data})
+	a.render(w, r, "admin_transcriber.html", pageData{Nav: "admin", Title: "Transcription service", Data: data})
 }
 
 // sameSite refuses a form posted from another site (CSRF): the dashboard has
@@ -81,7 +81,7 @@ func sameSite(r *http.Request) bool {
 }
 
 func (a *App) transcriberRedirect(w http.ResponseWriter, r *http.Request, params url.Values) {
-	target := basePrefix(r) + "/ui/transcriber"
+	target := basePrefix(r) + adminPrefix + "transcriber"
 	if len(params) > 0 {
 		target += "?" + params.Encode()
 	}
@@ -105,7 +105,6 @@ func (a *App) transcriberSave(w http.ResponseWriter, r *http.Request) {
 	cur := t.Settings()
 	s := api.TranscriberSettings{
 		Enabled:  r.FormValue("enabled") == "on",
-		Mode:     r.FormValue("mode"),
 		URL:      strings.TrimSpace(r.FormValue("url")),
 		Model:    r.FormValue("model"),
 		Language: r.FormValue("language"),

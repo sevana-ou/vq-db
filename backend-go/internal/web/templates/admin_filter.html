@@ -1,0 +1,48 @@
+{{define "content"}}
+{{$base := .Base}}
+{{template "admin-nav" .}}
+{{with .Data}}
+<div class="card">
+  <div class="card-head"><h2>Transcription filter: calls that are transcribed{{if .Patterns}} : {{len .Patterns}}{{end}}</h2></div>
+  <p class="muted small">Works like the track list: a call is transcribed when a pattern is part of its caller or callee SIP address
+    or its Call-ID (case-insensitive, e.g. &quot;alice&quot; or &quot;1001&quot;). An empty list transcribes no call;
+    the pattern <span class="mono">*</span> transcribes every call. A call is transcribed once its streams finish, and only
+    if vq-core published its audio: calls it decodes (the <a href="{{$base}}/ui/admin/track">track list</a>) with
+    <span class="mono">server.publish-audio</span> on.</p>
+  {{if .Unavailable}}<p class="muted empty">The transcriber is not available in this process.</p>
+  {{else}}
+  {{if not .Enabled}}<div class="flash">The transcription service is off: turn it on in
+    <a href="{{$base}}/ui/admin/transcriber">Transcription service</a>. Until then no call is transcribed.</div>{{end}}
+  {{if .Error}}<div class="error-banner">Error: {{.Error}}</div>{{end}}
+  {{if not .NoPassword}}
+  <form class="toolbar" method="post" action="{{$base}}/ui/admin/filter/add">
+    <input class="grow" type="text" name="pattern" placeholder="SIP address, substring or Call-ID (e.g. alice, sip:bob@host, 1001), or * for every call">
+    <button type="submit" class="primary">＋ Add</button>
+  </form>
+  {{end}}
+  {{if .Patterns}}
+  <ul class="track-list">
+    {{range .Patterns}}
+    <li>
+      <span class="mono"># {{.Pattern}}</span>
+      {{if .All}}<span class="chip info">every call</span>{{end}}
+      {{if .Uncovered}}<span class="chip warning" title="No track-list pattern is part of this one, so vq-core may not decode these calls: they then have no audio to transcribe">⚠ not covered by the track list</span>{{end}}
+      {{if not $.Data.NoPassword}}<form method="post" action="{{$base}}/ui/admin/filter/remove">
+        <input type="hidden" name="pattern" value="{{.Pattern}}">
+        <button type="submit" class="small-btn" title="Remove">🗑</button>
+      </form>{{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{if not .NoPassword}}<form method="post" action="{{$base}}/ui/admin/filter/clear" class="clear-all"
+        onsubmit="return confirm('Remove all patterns? No call will be transcribed.')">
+    <button type="submit">Clear all</button>
+  </form>{{end}}
+  {{else}}
+  <p class="muted empty">No patterns: no call is transcribed.</p>
+  {{end}}
+  {{if not .TrackKnown}}<p class="muted small">vq-core's track list could not be read, so patterns are not checked against it.</p>{{end}}
+  {{end}}
+</div>
+{{end}}
+{{end}}

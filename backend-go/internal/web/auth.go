@@ -21,12 +21,12 @@ import (
 	"time"
 )
 
-// The admin part of the dashboard (the Transcriber settings) sits behind
+// The admin panel of the dashboard (admin.go) sits behind
 // dashboard.admin-password. A login sets a signed cookie: for the browser
 // session, or for 30 days with "Remember me". The cookie holds only an expiry
 // and an HMAC of it, keyed by a secret kept in the database (so it survives
 // restarts) and by the configured password (so changing the password logs
-// everyone out). Without a configured password the admin part is read-only.
+// everyone out). Without a configured password the admin panel is read-only.
 
 const (
 	adminCookie     = "vq_admin"
@@ -236,23 +236,6 @@ func safeNext(next string) string {
 	return next
 }
 
-// requireAdmin wraps an admin handler: without a session, a GET goes to the
-// login page and anything else is refused. Without a configured password the
-// handler runs read-only (it checks a.admin itself).
-func (a *App) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if a.auth.configured() && !a.auth.isAdmin(r) {
-			if r.Method == http.MethodGet {
-				http.Redirect(w, r, basePrefix(r)+"/ui/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
-				return
-			}
-			http.Error(w, "admin login required", http.StatusUnauthorized)
-			return
-		}
-		h(w, r)
-	}
-}
-
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	data := map[string]any{
@@ -261,13 +244,13 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 		"Error":      q.Get("error"),
 		"LoggedIn":   a.auth.isAdmin(r),
 	}
-	a.render(w, r, "login.html", pageData{Nav: "login", Title: "Admin login", Data: data})
+	a.render(w, r, "login.html", pageData{Nav: "admin", Title: "Admin login", Data: data})
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.FormValue("next"))
 	back := func(msg string) {
-		http.Redirect(w, r, basePrefix(r)+"/ui/login?next="+url.QueryEscape(next)+"&error="+url.QueryEscape(msg), http.StatusSeeOther)
+		http.Redirect(w, r, basePrefix(r)+adminPrefix+"login?next="+url.QueryEscape(next)+"&error="+url.QueryEscape(msg), http.StatusSeeOther)
 	}
 	if !sameSite(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)

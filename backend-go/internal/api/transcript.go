@@ -19,7 +19,6 @@ import (
 // OpenAI, vq-transcribe (Parakeet), the Parakeet NIM, Groq, ...
 type TranscriberSettings struct {
 	Enabled  bool   `json:"enabled"`
-	Mode     string `json:"mode"` // "auto" | "manual"
 	URL      string `json:"url"`
 	Model    string `json:"model"`
 	Language string `json:"language"`
@@ -33,9 +32,15 @@ type TranscriberSettings struct {
 type Transcriber interface {
 	// Enabled reports whether streams are transcribed at all.
 	Enabled() bool
-	// Enqueue asks for the given db stream ids to be transcribed (again);
-	// returns how many were queued (none while disabled).
+	// Enqueue asks for the given db stream ids to be transcribed (again),
+	// whatever the filter; returns how many were queued (none while disabled).
 	Enqueue(streamIDs []int64) int
+	// Patterns returns the transcription filter (normalized; "*" = all calls).
+	Patterns() []string
+	// AddPatterns, RemovePattern and ClearPatterns change the filter and store it.
+	AddPatterns(patterns []string) error
+	RemovePattern(pattern string) error
+	ClearPatterns() error
 	// Queued reports whether a stream is waiting for, or in, transcription.
 	Queued(streamID int64) bool
 	// Settings returns the settings in force, API key included: never send

@@ -205,7 +205,9 @@ func run() int {
 	if cfg.DashboardRoot != "" {
 		slog.Info("dashboard.root is deprecated and ignored — the dashboard is embedded in the binary", "root", cfg.DashboardRoot)
 	}
-	deps.UI = web.NewApp(deps).Handler()
+	ui := web.NewApp(deps)
+	deps.UI = ui.Handler()
+	deps.AdminCheck = ui.AdminRequest
 	app := api.NewApp(deps)
 
 	// Start the bus + workers.
@@ -355,12 +357,13 @@ func loadDetectorThresholds(path string) {
 }
 
 // buildTranscriber builds the speech-to-text worker. It exists also while
-// disabled, so the dashboard's Transcriber page can turn it on; it sends
-// nothing until enabled. The writer reports every stored final report to it;
-// the worker queues the stream only when enabled in auto mode.
+// disabled, so the admin panel can turn it on; it sends nothing until
+// enabled. The writer reports every stored final report to it; the worker
+// queues the stream only when enabled and the call matches the admin panel's
+// transcription filter.
 func buildTranscriber(cfg *config.Config, conn *sql.DB, writer *db.Writer) *transcribe.Worker {
 	tc := cfg.Transcriber
-	file := api.TranscriberSettings{Enabled: tc.Enabled, Mode: tc.Mode, URL: tc.URL, Model: tc.Model,
+	file := api.TranscriberSettings{Enabled: tc.Enabled, URL: tc.URL, Model: tc.Model,
 		Language: tc.Language, APIKey: tc.APIKey}
 	w := transcribe.NewWorker(conn, file, transcribe.Options{
 		MinDuration: time.Duration(tc.MinDurationS) * time.Second,
@@ -371,7 +374,7 @@ func buildTranscriber(cfg *config.Config, conn *sql.DB, writer *db.Writer) *tran
 		Retries:     5,
 		UIEditable:  tc.UISettings,
 	})
-	writer.SetOnFinal(w.NoteFinal)
+	writer.SetOnFinal(func(id int64, r model.StreamReport) { w.NoteFinal(id, r.SipPeerA, r.SipPeerB, r.SipCallID) })
 	return w
 }
 

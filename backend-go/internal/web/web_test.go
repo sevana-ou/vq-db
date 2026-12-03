@@ -237,7 +237,7 @@ func TestSipCallDetailRenders(t *testing.T) {
 
 func TestTrackPageUnavailableWithoutControl(t *testing.T) {
 	app := seededApp(t)
-	code, body := get(t, app, "/ui/track", nil)
+	code, body := get(t, app, "/ui/admin/track", nil)
 	if code != 200 {
 		t.Fatalf("code %d", code)
 	}
@@ -386,7 +386,7 @@ func TestCopyJSONPrefersJsonReport(t *testing.T) {
 }
 
 // sevanaPages are the pages that show Sevana MOS figures when PVQA is present.
-var sevanaPages = []string{"/ui/summary", "/ui/streams", "/ui/stream/lnk-1", "/ui/chunk/lnk-1/11000", "/ui/sip-calls", "/ui/sip-call/c1", "/ui/core", "/ui/track"}
+var sevanaPages = []string{"/ui/summary", "/ui/streams", "/ui/stream/lnk-1", "/ui/chunk/lnk-1/11000", "/ui/sip-calls", "/ui/sip-call/c1", "/ui/core", "/ui/admin/track"}
 
 // withSnapshot returns the seeded app with vq-core reporting version and the
 // dashboard.sevana-mos mode.

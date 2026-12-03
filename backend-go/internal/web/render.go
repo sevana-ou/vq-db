@@ -40,8 +40,7 @@ var templates = func() map[string]*template.Template {
 	pages := []string{
 		"summary.html", "core.html", "streams.html", "stream_detail.html",
 		"sip_calls.html", "sip_call_detail.html", "chunk_detail.html",
-		"track.html",
-		"alarms.html", "transcriber.html", "login.html",
+		"alarms.html", "admin_transcriber.html", "admin_filter.html", "admin_track.html", "login.html",
 	}
 	out := make(map[string]*template.Template, len(pages))
 	for _, p := range pages {

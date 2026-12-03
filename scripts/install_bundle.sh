@@ -132,6 +132,18 @@ if [ ! -e "$ETC/vq-monitor.cfg" ]; then
     fresh_config=yes
 fi
 
+# 7b. The admin panel's password (dashboard.admin-password). A new config gets
+#     a random one: the password in a root-only file, its hash in the config.
+#     An existing config is never changed: it only gets a reminder below.
+admin_pw_created=no
+if [ "$fresh_config" = yes ] && grep -q "^    admin-password: *''" "$ETC/vq-monitor.cfg"; then
+    ( umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$ETC/admin-password.txt" )
+    hash="$("$BIN/vq-db" --hash-password < "$ETC/admin-password.txt" 2>/dev/null)"
+    sed -i "s|^    admin-password: *''.*|    admin-password:     '$hash'|" "$ETC/vq-monitor.cfg"
+    chmod 600 "$ETC/vq-monitor.cfg"
+    admin_pw_created=yes
+fi
+
 # 8. If it was running before, bring it back on the new version.
 if [ "$was_active" = yes ]; then
     echo ">> Restarting $SERVICE ..."
@@ -153,6 +165,19 @@ if [ "$fresh_config" = yes ]; then
         bus ports as the other builds (9125/9127) but serves its OWN dashboard
         on port 9146. Edit ${ETC}/vq-monitor.cfg if those defaults clash with
         your host, then (re)start the service.
+EOF
+fi
+if [ "$admin_pw_created" = yes ]; then
+    cat <<EOF
+  Admin panel (/ui/admin/: track list, transcription): the password is in
+        ${ETC}/admin-password.txt (root only). Change it with
+        ${BIN}/vq-db --hash-password  ->  dashboard.admin-password
+EOF
+elif ! grep -Eq "^ +admin-password: *'?[^' ]" "$ETC/vq-monitor.cfg"; then
+    cat <<EOF
+  NOTE: no dashboard.admin-password in ${ETC}/vq-monitor.cfg: the admin panel
+        (track list, transcription) is read-only. Set one with
+        ${BIN}/vq-db --hash-password, then restart ${SERVICE}.
 EOF
 fi
 if [ "$was_active" = no ] && [ "$downloaded" = yes ]; then

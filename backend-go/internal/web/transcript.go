@@ -98,7 +98,7 @@ func (a *App) transcriberOn() bool {
 
 // streamTranscriptView builds the stream page's transcript card; nil when the
 // transcriber is off and the stream has no transcript.
-func (a *App) streamTranscriptView(linkID, back string) *transcriptView {
+func (a *App) streamTranscriptView(linkID, back string, admin bool) *transcriptView {
 	ts, err := api.GetTranscripts(a.deps.DB, []string{linkID})
 	if err != nil {
 		return nil
@@ -124,7 +124,7 @@ func (a *App) streamTranscriptView(linkID, back string) *transcriptView {
 		v.CopyText = t.Text
 		v.Meta = transcriptMeta([]api.Transcript{t})
 	}
-	if v.On && v.HasAudio && !v.Queued {
+	if admin && v.On && v.HasAudio && !v.Queued {
 		v.LinkIDs = []string{linkID}
 		v.ButtonTxt = "📝 Transcribe"
 		if has {
@@ -136,7 +136,7 @@ func (a *App) streamTranscriptView(linkID, back string) *transcriptView {
 
 // callTranscriptView builds the call page's transcript card: every party's
 // lines on the call's timeline. nil when there is nothing to show.
-func (a *App) callTranscriptView(callID, back string) *transcriptView {
+func (a *App) callTranscriptView(callID, back string, admin bool) *transcriptView {
 	ts, err := api.GetCallTranscripts(a.deps.DB, callID)
 	if err != nil {
 		return nil
@@ -199,7 +199,7 @@ func (a *App) callTranscriptView(callID, back string) *transcriptView {
 			v.Queued = v.Queued || (a.deps.Transcriber != nil && a.deps.Transcriber.Queued(id))
 		}
 	}
-	if v.On && !v.Queued {
+	if admin && v.On && !v.Queued {
 		switch {
 		case len(missing) > 0:
 			v.LinkIDs, v.ButtonTxt = missing, "📝 Transcribe the call"
@@ -213,8 +213,9 @@ func (a *App) callTranscriptView(callID, back string) *transcriptView {
 	return v
 }
 
-// transcribe handles POST /ui/transcribe: queue the posted streams (link_id,
-// repeated) and go back to the page that asked (back, a /ui/ path).
+// transcribe handles POST /ui/admin/transcribe (the admin's Transcribe button):
+// queue the posted streams (link_id, repeated), whatever the filter, and go
+// back to the page that asked (back, a /ui/ path).
 func (a *App) transcribe(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	back := r.FormValue("back")

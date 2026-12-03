@@ -9,7 +9,7 @@
   {{else}}
   {{if .LoggedIn}}<p><span class="chip positive">You are logged in</span> <a href="{{$base}}{{.Next}}">Continue →</a></p>{{end}}
   {{if .Error}}<div class="error-banner">{{.Error}}</div>{{end}}
-  <form method="post" action="{{$base}}/ui/login" class="settings-form">
+  <form method="post" action="{{$base}}/ui/admin/login" class="settings-form">
     <input type="hidden" name="next" value="{{.Next}}">
     <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
     <label class="check"><input type="checkbox" name="remember"> Remember me for 30 days</label>

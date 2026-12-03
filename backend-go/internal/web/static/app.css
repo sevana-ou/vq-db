@@ -264,3 +264,6 @@ audio.row-audio { height: 28px; width: 220px; vertical-align: middle; }
 .settings-form input[type=text], .settings-form input[type=url], .settings-form input[type=password], .settings-form select { width: 100%; }
 .login-card { max-width: 420px; }
 .sidebar-foot form.logout { display: inline; }
+nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+nav.tabs a { padding: 8px 14px; border-bottom: 2px solid transparent; color: var(--text-dim); }
+nav.tabs a.active { border-bottom-color: var(--accent); color: var(--text); }

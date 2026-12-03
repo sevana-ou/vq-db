@@ -407,7 +407,7 @@ func TestPropertySetGet(t *testing.T) {
 func TestOnFinalGetsStoredStreamID(t *testing.T) {
 	w := newTestWriter(t)
 	var got []int64
-	w.SetOnFinal(func(id int64) { got = append(got, id) })
+	w.SetOnFinal(func(id int64, _ model.StreamReport) { got = append(got, id) })
 	w.AddInterval(model.StreamReport{StreamID: sid("lnk-1", 1), EndMs: 1000})
 	w.AddFinal(model.StreamReport{StreamID: sid("lnk-1", 1), EndMs: 2000, FullReport: true})
 	want, _ := w.OpenStream(sid("lnk-1", 1))

@@ -46,8 +46,9 @@ dashboard:
     # build without PVQA (network analysis only); "on" / "off" force it. The
     # JSON API always returns every field.
     sevana-mos:         auto
-    # Password of the dashboard's admin part (the Transcriber settings page).
-    # Empty: that page is read-only. Put the hash printed by
+    # Password of the dashboard's admin panel (/ui/admin/: the track list, the
+    # transcription service and filter). Empty: the panel is read-only. A fresh
+    # install.sh sets a random one (password in etc/admin-password.txt). Put the hash printed by
     #   /opt/vq-monitor-db-go/bin/vq-db --hash-password
     # here (the clear-text password works too). A login lasts the browser
     # session, or 30 days with "Remember me"; changing it logs everyone out.
@@ -119,14 +120,14 @@ database:
 # default: when enabled, vq-db sends each finished stream's decoded audio (only
 # streams vq-core published audio for: server.publish-audio) to this
 # OpenAI-compatible transcription service and shows the text on the stream and
-# SIP call pages. Self-hosted NVIDIA Parakeet: the vq-transcribe service
+# SIP call pages. Only the calls the admin panel's transcription filter selects
+# (patterns like the track list's; none by default) are transcribed. Self-hosted NVIDIA Parakeet: the vq-transcribe service
 # (git.sevana.biz/sevana_ou/vq-transcribe) or the Parakeet NIM; or a provider:
 # OpenAI (url https://api.openai.com/v1/audio/transcriptions, model whisper-1,
-# api-key sk-...). The dashboard's Transcriber page can change these settings
-# too (they then replace this block) unless ui-settings is false.
+# api-key sk-...). The admin panel can change these settings too (they then
+# replace this block) unless ui-settings is false.
 #transcriber:
 #    enabled:      true
-#    mode:         auto                 # auto | manual (only the dashboard's Transcribe button)
 #    url:          http://127.0.0.1:9000/v1/audio/transcriptions
 #    model:        nvidia/parakeet-tdt-0.6b-v3
 #    language:     ''                   # empty = the service's default
@@ -135,4 +136,4 @@ database:
 #    min-duration: 1s
 #    max-duration: 2h
 #    chunk:        300s                 # longer audio is sent in pieces, cut at a quiet moment
-#    ui-settings:  true                 # false: the dashboard shows these settings read-only
+#    ui-settings:  true                 # false: the admin panel shows these settings read-only

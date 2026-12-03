@@ -198,24 +198,33 @@ construction (the writer lives on the bus goroutine).
   own systemd unit). **Keep the client provider-neutral**: only the OpenAI
   request shape, verbose_json with a fallback to json on 400/422, 5xx/429/408
   retried. `Worker` always exists (also while disabled); its settings
-  (`api.TranscriberSettings`: enabled, mode, url, model, language, api-key) come
-  from the config file unless saved on the dashboard's Transcriber page
+  (`api.TranscriberSettings`: enabled, url, model, language, api-key) come
+  from the config file unless saved in the admin panel
   (`web/transcriber.go`, stored as `rtpmon_property` `transcriber.settings`,
-  `transcriber.ui-settings: false` locks them). The page is the dashboard's
-  **admin part**: `web/auth.go` guards it with `dashboard.admin-password`
-  (`vq-db --hash-password` → PBKDF2 hash, or clear text; empty = read-only),
-  `/ui/login` sets an HMAC-signed expiry cookie (session, or 30 days with
-  "Remember me"; key = DB secret `dashboard.session-secret` + password), wrap
-  new admin routes in `requireAdmin`. That page never renders the API
-  key, drops it when the URL's host changes without a new key, and refuses
-  cross-site POSTs. The queue is fed by `Writer.SetOnFinal` (only enabled + auto;
-  called on the bus goroutine, never blocks) and by `POST /ui/transcribe`; one request at a time, long audio
+  `transcriber.ui-settings: false` locks them). **Which calls** is the
+  transcription filter (`transcribe/filter.go`, `rtpmon_property`
+  `transcriber.patterns`): vq-core's track-list rule (trim + lower-case,
+  substring of caller / callee / Call-ID; empty list = none) plus `*` = all.
+  Keep it in step with `vq_core_track_list.cpp`. The panel never renders the API
+  key and drops it when the URL's host changes without a new key. The queue is
+  fed by `Writer.SetOnFinal` (enabled + filter match on the final report's SIP;
+  called on the bus goroutine, never blocks) and by the admin's
+  `POST /ui/admin/transcribe` (bypasses the filter); one request at a time, long audio
   split at quiet moments (`splitPoints`). It writes only `rtpmon_transcripts`
   (one row per stream, deleted with the stream by `deleteStreamsByIDs`) through
   its own statements, like the alarm store — not through `db.Writer`. `api`
   reaches it only through `Deps.Transcriber`; reads are in `api/transcript.go`
   (`GET /transcript`, `transcripts` in `/sip_call`), the cards in
   `web/transcript.go` + the `transcript` block of `layout.html`.
+- **Admin panel** (`web/admin.go`, `/ui/admin/`): transcription service,
+  transcription filter, vq-core track list. `adminGate` guards every route
+  (except login): `dashboard.admin-password` (`vq-db --hash-password` →
+  PBKDF2, or clear text; empty = read-only), session cookie from `web/auth.go`
+  (HMAC-signed expiry; session or 30 days "Remember me"; key = DB secret
+  `dashboard.session-secret` + password), cross-site POSTs refused. Add admin
+  pages to `adminRoutes`, never to the main mux. The JSON API's
+  `/track/add|remove|replace` check `Deps.AdminCheck` (`web.App.AdminRequest`:
+  session or `Authorization: Bearer <password>`).
 - `internal/worker/` — background workers assembled in `main.go`: `CleanupWorker`
   (record/audio lifetime retention, then file compaction), `TrackSyncWorker` (re-applies persisted
   track patterns if vq-core restarts: at once, when the uptime in vq-core's
@@ -271,9 +280,11 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
   shell); assets in `static/` (`htmx.min.js`, `app.css`, `app.js`).
 - **Routes** (all under `/ui/`, `GET` unless noted): `summary` (landing, via
   `/ui/{$}` redirect), `core`, `streams`, `stream/{id}`, `sip-calls`,
-  `sip-call/{id}`, `chunk/{id}/{ts}`, `track`, `alarms`, `transcriber`, plus
-  `POST track/add`, `track/remove`, `track/clear`, `transcribe`,
-  `transcriber/save`, `transcriber/reset`, `transcriber/test`, `login`, `logout`. `/` and `/{$}` redirect to `/ui/summary`; the
+  `sip-call/{id}`, `chunk/{id}/{ts}`, `alarms`, and the admin panel
+  `admin/` (`transcriber`, `filter`, `track`, `login`, with POSTs
+  `transcriber/save|reset|test`, `filter/add|remove|clear`,
+  `track/add|remove|clear`, `transcribe`, `login`, `logout`); `track`,
+  `transcriber` and `login` redirect there. `/` and `/{$}` redirect to `/ui/summary`; the
   API mux also maps legacy `/#/route` hash links client-side.
 - **htmx drives interactivity:** pagination, sorting, filtering, and the ~10 s
   auto-refresh are `hx-get` swaps, not a client framework. The two stream cards

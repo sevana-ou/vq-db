@@ -119,7 +119,6 @@ func defaults() Config {
 		SevanaMos:             "auto",
 		LogLevel:              "info",
 		Transcriber: TranscriberConfig{
-			Mode:         "auto",
 			URL:          DefaultTranscriberURL,
 			TimeoutS:     300,
 			MinDurationS: 1,
@@ -141,10 +140,9 @@ const DefaultTranscriberURL = "http://127.0.0.1:9000/v1/audio/transcriptions"
 // stores the text. Nothing is sent unless Enabled. The dashboard may override
 // the service settings (see UISettings).
 type TranscriberConfig struct {
-	Enabled bool
-	// Mode: "auto" transcribes every finished stream that has stored audio;
-	// "manual" only the streams asked for on the dashboard.
-	Mode     string
+	// Enabled: which calls are transcribed is the admin panel's filter (no
+	// call until patterns are added there).
+	Enabled  bool
 	URL      string
 	Model    string // sent as the `model` form field; empty = not sent
 	Language string // sent as `language`; empty = the service's default
@@ -156,9 +154,9 @@ type TranscriberConfig struct {
 	MaxDurationS int
 	// Audio longer than this is sent in pieces, cut at a quiet moment.
 	ChunkS int
-	// UISettings (transcriber.ui-settings, default true) lets the dashboard's
-	// Transcriber page change enabled / mode / url / model / language /
-	// api-key; what it saves replaces this block until reset there.
+	// UISettings (transcriber.ui-settings, default true) lets the admin
+	// panel change enabled / url / model / language / api-key; what it saves
+	// replaces this block until reset there.
 	UISettings bool
 }
 
@@ -481,10 +479,6 @@ func parseTranscriber(t *TranscriberConfig, v any) {
 		return
 	}
 	t.Enabled = asBool(m["enabled"], false)
-	switch strings.ToLower(strings.TrimSpace(asString(m["mode"]))) {
-	case "manual", "on-demand":
-		t.Mode = "manual"
-	}
 	if u := strings.TrimSpace(asString(m["url"])); u != "" {
 		t.URL = u
 	}

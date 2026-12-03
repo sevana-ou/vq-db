@@ -38,20 +38,13 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /ui/sip-calls", a.sipCallsPage)
 	mux.HandleFunc("GET /ui/sip-call/{id}", a.sipCallDetailPage)
 	mux.HandleFunc("GET /ui/chunk/{id}/{ts}", a.chunkDetailPage)
-	mux.HandleFunc("GET /ui/track", a.trackPage)
 	mux.HandleFunc("GET /ui/alarms", a.alarmsPage)
-	mux.HandleFunc("POST /ui/track/add", a.trackAdd)
-	mux.HandleFunc("POST /ui/track/remove", a.trackRemove)
-	mux.HandleFunc("POST /ui/track/clear", a.trackClear)
-	mux.HandleFunc("POST /ui/transcribe", a.transcribe)
-	// admin part: dashboard.admin-password
-	mux.HandleFunc("GET /ui/login", a.loginPage)
-	mux.HandleFunc("POST /ui/login", a.login)
-	mux.HandleFunc("POST /ui/logout", a.logout)
-	mux.HandleFunc("GET /ui/transcriber", a.requireAdmin(a.transcriberPage))
-	mux.HandleFunc("POST /ui/transcriber/save", a.requireAdmin(a.transcriberSave))
-	mux.HandleFunc("POST /ui/transcriber/reset", a.requireAdmin(a.transcriberReset))
-	mux.HandleFunc("POST /ui/transcriber/test", a.requireAdmin(a.transcriberTest))
+	// the admin panel (admin.go): every route behind adminGate
+	mux.Handle("/ui/admin/", a.adminRoutes())
+	// pages that moved there
+	mux.HandleFunc("GET /ui/track", legacyRedirect(adminPrefix+"track"))
+	mux.HandleFunc("GET /ui/transcriber", legacyRedirect(adminPrefix+"transcriber"))
+	mux.HandleFunc("GET /ui/login", legacyRedirect(adminPrefix+"login"))
 	mux.Handle("GET /ui/static/", http.StripPrefix("/ui", staticHandler()))
 	return mux
 }

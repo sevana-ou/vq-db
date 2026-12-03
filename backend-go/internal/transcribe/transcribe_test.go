@@ -144,7 +144,10 @@ func setup(t *testing.T, svc Transcriber, opt Options) (*db.Writer, *Worker) {
 	}
 	opt.NewClient = func(api.TranscriberSettings) Transcriber { return svc }
 	worker := NewWorker(conn, api.TranscriberSettings{Enabled: true, Model: "parakeet"}, opt)
-	w.SetOnFinal(worker.NoteFinal)
+	if err := worker.AddPatterns([]string{AllCalls}); err != nil { // most tests: every call
+		t.Fatal(err)
+	}
+	w.SetOnFinal(func(id int64, r model.StreamReport) { worker.NoteFinal(id, r.SipPeerA, r.SipPeerB, r.SipCallID) })
 	worker.Start()
 	t.Cleanup(worker.Stop)
 	return w, worker
@@ -152,8 +155,18 @@ func setup(t *testing.T, svc Transcriber, opt Options) (*db.Writer, *Worker) {
 
 func stream(t *testing.T, w *db.Writer, link string, wavs ...[]byte) {
 	t.Helper()
+	sipStream(t, w, link, "sip:alice@pbx.example", "sip:bob@pbx.example", "call-"+link, wavs...)
+}
+
+// sipStream stores a finished stream of a SIP call, with audio.
+func sipStream(t *testing.T, w *db.Writer, link, caller, callee, callID string, wavs ...[]byte) {
+	t.Helper()
 	id := model.MediaStreamId{SrcIP: "10.0.0.1", SrcPort: 4000, DstIP: "10.0.0.2", DstPort: 5000, SSRC: 1, LinkID: link}
-	if err := w.AddInterval(model.StreamReport{StreamID: id, StartMs: 1000, EndMs: 2000}); err != nil {
+	sip := func(r model.StreamReport) model.StreamReport {
+		r.SipPeerA, r.SipPeerB, r.SipCallID = caller, callee, callID
+		return r
+	}
+	if err := w.AddInterval(sip(model.StreamReport{StreamID: id, StartMs: 1000, EndMs: 2000})); err != nil {
 		t.Fatal(err)
 	}
 	end := int64(1000)
@@ -163,7 +176,7 @@ func stream(t *testing.T, w *db.Writer, link string, wavs ...[]byte) {
 			t.Fatal(err)
 		}
 	}
-	if err := w.AddFinal(model.StreamReport{StreamID: id, StartMs: 1000, EndMs: end, FullReport: true}); err != nil {
+	if err := w.AddFinal(sip(model.StreamReport{StreamID: id, StartMs: 1000, EndMs: end, FullReport: true})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -266,18 +279,18 @@ func TestEnqueueDeduplicates(t *testing.T) {
 func TestSettingsSavedOnDashboardWinAndReset(t *testing.T) {
 	svc := &fakeService{}
 	w, worker := setup(t, svc, Options{UIEditable: true})
-	if s := worker.Settings(); !s.Enabled || s.FromUI || s.Mode != "auto" {
+	if s := worker.Settings(); !s.Enabled || s.FromUI {
 		t.Fatalf("config settings: %+v", s)
 	}
 	if err := worker.SaveSettings(api.TranscriberSettings{Enabled: true, URL: "ftp://x"}); err == nil {
 		t.Error("ftp URL accepted")
 	}
-	openai := api.TranscriberSettings{Enabled: true, Mode: "manual", URL: " https://api.openai.com/v1/audio/transcriptions ",
+	openai := api.TranscriberSettings{Enabled: true, URL: " https://api.openai.com/v1/audio/transcriptions ",
 		Model: "whisper-1", APIKey: "sk-test"}
 	if err := worker.SaveSettings(openai); err != nil {
 		t.Fatal(err)
 	}
-	if s := worker.Settings(); !s.FromUI || s.URL != "https://api.openai.com/v1/audio/transcriptions" || s.APIKey != "sk-test" || s.Mode != "manual" {
+	if s := worker.Settings(); !s.FromUI || s.URL != "https://api.openai.com/v1/audio/transcriptions" || s.APIKey != "sk-test" {
 		t.Fatalf("saved: %+v", s)
 	}
 	// a restart reads them back
@@ -285,12 +298,6 @@ func TestSettingsSavedOnDashboardWinAndReset(t *testing.T) {
 		NewClient: func(api.TranscriberSettings) Transcriber { return svc }})
 	if s := again.Settings(); !s.FromUI || s.Model != "whisper-1" || !s.Enabled {
 		t.Fatalf("after restart: %+v", s)
-	}
-	// manual mode: a finished stream is not queued on its own
-	stream(t, w, "s1", tone(2, 8000))
-	time.Sleep(50 * time.Millisecond)
-	if ts, _ := api.GetTranscripts(w.DB(), []string{"s1"}); len(ts) != 0 || svc.calls.Load() != 0 {
-		t.Errorf("manual mode transcribed on its own: %v", ts)
 	}
 	if err := again.ResetSettings(); err != nil {
 		t.Fatal(err)
@@ -315,5 +322,84 @@ func TestTestSendsASecond(t *testing.T) {
 	_, worker := setup(t, svc, Options{})
 	if text, err := worker.Test(context.Background()); err != nil || text != "hello" || svc.calls.Load() != 1 {
 		t.Errorf("test: %q %v", text, err)
+	}
+}
+
+// The cases of vq-core's track list (vq_core_track_list.cpp): trimmed,
+// lower-cased substring of the caller, the callee or the Call-ID; an empty
+// field or an empty list never matches. "*" is vq-db's own: every call.
+func TestMatchPatternsLikeVqCore(t *testing.T) {
+	p := addPatterns(nil, []string{"  Alice ", "1001", "", "ALICE"})
+	if len(p) != 2 || p[0] != "alice" || p[1] != "1001" {
+		t.Fatalf("normalized: %q", p)
+	}
+	cases := []struct {
+		caller, callee, callID string
+		want                   bool
+	}{
+		{"sip:ALICE@pbx", "", "", true},
+		{"", "sip:bob@pbx", "", false},
+		{"", "tel:+3801001", "", true},
+		{"", "", "x-alice-77@host", true},
+		{"", "", "", false},
+		{"sip:al ice@pbx", "", "", false},
+	}
+	for _, c := range cases {
+		if got := MatchPatterns(p, c.caller, c.callee, c.callID); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+	if MatchPatterns(nil, "sip:alice@pbx", "", "") {
+		t.Error("an empty list matched")
+	}
+	if !MatchPatterns([]string{AllCalls}, "", "", "") {
+		t.Error("* did not match a call without SIP")
+	}
+}
+
+func TestCoveredByTrackList(t *testing.T) {
+	track := []string{"alice", "1001"}
+	for p, want := range map[string]bool{"sip:alice@pbx": true, "Alice": true, "100": false, "bob": false, "*": false} {
+		if got := Covered(p, track); got != want {
+			t.Errorf("Covered(%q) = %v", p, got)
+		}
+	}
+}
+
+func TestFilterSelectsCalls(t *testing.T) {
+	svc := &fakeService{}
+	w, worker := setup(t, svc, Options{})
+	if err := worker.ClearPatterns(); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.AddPatterns([]string{" Alice@PBX "}); err != nil {
+		t.Fatal(err)
+	}
+	sipStream(t, w, "other", "sip:carol@pbx", "sip:dave@pbx", "c-1", tone(2, 8000))
+	sipStream(t, w, "nosip", "", "", "", tone(2, 8000))
+	sipStream(t, w, "match", "sip:bob@pbx", "sip:alice@pbx", "c-2", tone(2, 8000))
+	if tr := waitTranscript(t, w, "match"); tr.Status != api.TranscriptDone {
+		t.Fatalf("matching call: %+v", tr)
+	}
+	// streams are worked through in order: the earlier ones were not queued
+	if ts, _ := api.GetTranscripts(w.DB(), []string{"other", "nosip"}); len(ts) != 0 || svc.calls.Load() != 1 {
+		t.Errorf("non-matching calls transcribed: %v (calls %d)", ts, svc.calls.Load())
+	}
+	// the filter survives a restart; removing the last pattern stops it all
+	again := NewWorker(w.DB(), api.TranscriberSettings{Enabled: true}, Options{NewClient: func(api.TranscriberSettings) Transcriber { return svc }})
+	if p := again.Patterns(); len(p) != 1 || p[0] != "alice@pbx" {
+		t.Fatalf("after restart: %q", p)
+	}
+	if err := worker.RemovePattern("ALICE@pbx"); err != nil || len(worker.Patterns()) != 0 {
+		t.Fatalf("remove: %v %q", err, worker.Patterns())
+	}
+	sipStream(t, w, "later", "sip:alice@pbx", "", "c-3", tone(2, 8000))
+	time.Sleep(100 * time.Millisecond)
+	if worker.Queued(4) || svc.calls.Load() != 1 {
+		t.Error("a call was transcribed with an empty filter")
+	}
+	// the admin's button transcribes whatever the filter
+	if n := worker.Enqueue([]int64{1}); n != 1 {
+		t.Errorf("manual enqueue: %d", n)
 	}
 }

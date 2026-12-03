@@ -35,13 +35,12 @@
       <a href="{{.Base}}/ui/core" class="{{if eq .Nav "core"}}active{{end}}">Core status</a>
       <a href="{{.Base}}/ui/streams" class="{{if eq .Nav "streams"}}active{{end}}">Streams</a>
       <a href="{{.Base}}/ui/sip-calls" class="{{if eq .Nav "sip-calls"}}active{{end}}">SIP calls</a>
-      <a href="{{.Base}}/ui/track" class="{{if eq .Nav "track"}}active{{end}}">Track list</a>
       <a href="{{.Base}}/ui/alarms" class="{{if eq .Nav "alarms"}}active{{end}}">Alarms</a>
-      <a href="{{.Base}}/ui/transcriber" class="{{if eq .Nav "transcriber"}}active{{end}}" title="Admin">Transcriber{{if not .Admin}} 🔒{{end}}</a>
+      <a href="{{.Base}}/ui/admin/" class="{{if eq .Nav "admin"}}active{{end}}" title="Track list, transcription service and filter (admin password)">Admin{{if not .Admin}} 🔒{{end}}</a>
     </nav>
     <div class="sidebar-foot">
       <button type="button" id="theme-toggle" title="Toggle theme">◐</button>
-      {{if .Admin}}<form method="post" action="{{.Base}}/ui/logout" class="logout"><button type="submit" class="small-btn" title="Leave the admin part">Log out</button></form>{{end}}
+      {{if .Admin}}<form method="post" action="{{.Base}}/ui/admin/logout" class="logout"><button type="submit" class="small-btn" title="Leave the admin part">Log out</button></form>{{end}}
       <span class="version">v{{.Version}}</span>
     </div>
   </aside>
@@ -74,14 +73,26 @@
   {{if .Queued}}<p class="muted">⏳ Transcribing… this card updates by itself.</p>
   {{else if not .Done}}<p class="muted">{{if .HasAudio}}Not transcribed yet.{{else}}No audio stored, so there is nothing to transcribe.{{end}}</p>{{end}}
   {{if .Meta}}<p class="muted transcript-meta">{{.Meta}}</p>{{end}}
-  {{if .LinkIDs}}<form method="post" action="{{$base}}/ui/transcribe">
+  {{if .LinkIDs}}<form method="post" action="{{$base}}/ui/admin/transcribe">
     {{range .LinkIDs}}<input type="hidden" name="link_id" value="{{.}}">{{end}}
     <input type="hidden" name="back" value="{{.Back}}">
     <button type="submit">{{.ButtonTxt}}</button>
   </form>{{end}}
-  {{if not .On}}<p class="muted transcript-meta">The transcriber is off: turn it on on the <a href="{{$base}}/ui/transcriber">Transcriber</a> page. Stored transcripts stay visible.</p>{{end}}
+  {{if not .On}}<p class="muted transcript-meta">The transcriber is off ({{if $.Admin}}<a href="{{$base}}/ui/admin/transcriber">admin panel</a>{{else}}admin panel{{end}}); stored transcripts stay visible.</p>{{end}}
 </div>
 {{end}}{{end}}
+
+{{/* The admin panel's tabs and its read-only notice (.Data: adminData). */}}
+{{define "admin-nav"}}{{$base := .Base}}{{$tab := .Data.Tab}}
+<div class="page-head"><h1>Admin</h1></div>
+<nav class="tabs">
+  <a href="{{$base}}/ui/admin/transcriber" class="{{if eq $tab "transcriber"}}active{{end}}">Transcription service</a>
+  <a href="{{$base}}/ui/admin/filter" class="{{if eq $tab "filter"}}active{{end}}">Transcription filter</a>
+  <a href="{{$base}}/ui/admin/track" class="{{if eq $tab "track"}}active{{end}}">Track list</a>
+</nav>
+{{if .Data.NoPassword}}<div class="flash">Read-only: no admin password is configured. Set <span class="mono">dashboard.admin-password</span>
+  in the config file (the output of <span class="mono">vq-db --hash-password</span>) and restart vq-db to make changes here.</div>{{end}}
+{{end}}
 
 {{define "pager"}}
 <div class="pager">

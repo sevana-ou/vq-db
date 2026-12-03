@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/sevana-ou/vq-db/internal/db"
@@ -10,12 +12,29 @@ import (
 )
 
 type fakeTranscriber struct {
+	patterns []string
 	queued   map[int64]bool
 	settings TranscriberSettings
 	locked   bool
 	tested   int
 }
 
+func (f *fakeTranscriber) Patterns() []string { return f.patterns }
+func (f *fakeTranscriber) AddPatterns(ps []string) error {
+	f.patterns = append(f.patterns, ps...)
+	return nil
+}
+func (f *fakeTranscriber) RemovePattern(p string) error {
+	var out []string
+	for _, q := range f.patterns {
+		if q != p {
+			out = append(out, q)
+		}
+	}
+	f.patterns = out
+	return nil
+}
+func (f *fakeTranscriber) ClearPatterns() error                 { f.patterns = nil; return nil }
 func (f *fakeTranscriber) Enabled() bool                        { return true }
 func (f *fakeTranscriber) Settings() TranscriberSettings        { return f.settings }
 func (f *fakeTranscriber) UIEditable() bool                     { return !f.locked }
@@ -93,5 +112,26 @@ func TestStreamPCMAndEncodeWav(t *testing.T) {
 	}
 	if _, _, ok := StreamPCM(nil, 16000); ok {
 		t.Error("no chunks should give no audio")
+	}
+}
+
+func TestTrackChangesNeedAdmin(t *testing.T) {
+	app := seededApp(t)
+	app.deps.AdminCheck = func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer pw" }
+	for _, path := range []string{"/track/add?pattern=x", "/track/remove?pattern=x", "/track/replace"} {
+		if code, _ := getJSON(t, app, path); code != http.StatusUnauthorized {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+	// reading stays open (503 here: no control socket in the test)
+	if code, _ := getJSON(t, app, "/track"); code == http.StatusUnauthorized {
+		t.Error("/track needs a login")
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/track/add?pattern=x", nil)
+	req.Header.Set("Authorization", "Bearer pw")
+	app.Handler().ServeHTTP(rec, req)
+	if rec.Code == http.StatusUnauthorized {
+		t.Error("admin refused")
 	}
 }

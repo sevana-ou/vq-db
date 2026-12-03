@@ -47,32 +47,32 @@ func cookieOf(rec interface{ Result() *http.Response }) *http.Cookie {
 
 func TestAdminPartNeedsLogin(t *testing.T) {
 	app := adminApp(t, "pw")
-	rec := postWith(t, app, "/ui/transcriber/save", url.Values{"url": {"https://evil.example/"}}, nil)
+	rec := postWith(t, app, "/ui/admin/transcriber/save", url.Values{"url": {"https://evil.example/"}}, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("save without login: %d", rec.Code)
 	}
-	rec2 := httptestGet(app, "/ui/transcriber")
-	if rec2.Code != http.StatusSeeOther || rec2.Header().Get("Location") != "/ui/login?next=%2Fui%2Ftranscriber" {
+	rec2 := httptestGet(app, "/ui/admin/transcriber")
+	if rec2.Code != http.StatusSeeOther || rec2.Header().Get("Location") != "/ui/admin/login?next=%2Fui%2Fadmin%2Ftranscriber" {
 		t.Errorf("page without login: %d %q", rec2.Code, rec2.Header().Get("Location"))
 	}
-	r := postWith(t, app, "/ui/login", url.Values{"password": {"wrong"}, "next": {"/ui/transcriber"}}, nil)
+	r := postWith(t, app, "/ui/admin/login", url.Values{"password": {"wrong"}, "next": {"/ui/admin/transcriber"}}, nil)
 	if cookieOf(r) != nil || !strings.Contains(r.Header().Get("Location"), "error=Wrong") {
 		t.Fatalf("wrong password: %q", r.Header().Get("Location"))
 	}
 
 	// a browser-session login
-	r = postWith(t, app, "/ui/login", url.Values{"password": {"pw"}, "next": {"/ui/transcriber"}}, nil)
+	r = postWith(t, app, "/ui/admin/login", url.Values{"password": {"pw"}, "next": {"/ui/admin/transcriber"}}, nil)
 	c := cookieOf(r)
-	if c == nil || c.MaxAge != 0 || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || r.Header().Get("Location") != "/ui/transcriber" {
+	if c == nil || c.MaxAge != 0 || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || r.Header().Get("Location") != "/ui/admin/transcriber" {
 		t.Fatalf("login: %+v %q", c, r.Header().Get("Location"))
 	}
 	hdr := map[string]string{"Cookie": c.Name + "=" + c.Value}
-	if code, body := get(t, app, "/ui/transcriber", hdr); code != 200 || !strings.Contains(body, ">Save<") || !strings.Contains(body, "Log out") {
+	if code, body := get(t, app, "/ui/admin/transcriber", hdr); code != 200 || !strings.Contains(body, ">Save<") || !strings.Contains(body, "Log out") {
 		t.Errorf("page after login: %d", code)
 	}
 
 	// remember me: 30 days, Secure behind an HTTPS proxy
-	r = postWith(t, app, "/ui/login", url.Values{"password": {"pw"}, "remember": {"on"}}, map[string]string{"X-Forwarded-Proto": "https"})
+	r = postWith(t, app, "/ui/admin/login", url.Values{"password": {"pw"}, "remember": {"on"}}, map[string]string{"X-Forwarded-Proto": "https"})
 	if c := cookieOf(r); c == nil || c.MaxAge != 30*24*3600 || !c.Secure {
 		t.Errorf("remember me: %+v", c)
 	}
@@ -83,7 +83,7 @@ func TestAdminPartNeedsLogin(t *testing.T) {
 		strings.Replace(c.Value, "v1.", "v1.9", 1),
 		newAdminAuth(app.deps.DB, "other").sign(time.Now().Add(time.Hour).Unix()),
 	} {
-		if code, _ := get(t, app, "/ui/transcriber", map[string]string{"Cookie": adminCookie + "=" + v}); code != http.StatusSeeOther {
+		if code, _ := get(t, app, "/ui/admin/transcriber", map[string]string{"Cookie": adminCookie + "=" + v}); code != http.StatusSeeOther {
 			t.Errorf("cookie %q accepted: %d", v, code)
 		}
 	}
@@ -92,7 +92,7 @@ func TestAdminPartNeedsLogin(t *testing.T) {
 		t.Error("session lost on restart")
 	}
 	// log out
-	if r := postWith(t, app, "/ui/logout", nil, hdr); cookieOf(r) == nil || cookieOf(r).MaxAge >= 0 {
+	if r := postWith(t, app, "/ui/admin/logout", nil, hdr); cookieOf(r) == nil || cookieOf(r).MaxAge >= 0 {
 		t.Error("logout did not clear the cookie")
 	}
 }
@@ -104,7 +104,7 @@ func httptestGet(app *App, path string) *httptest.ResponseRecorder {
 }
 
 func httpReq(hdr map[string]string) *http.Request {
-	r, _ := http.NewRequest(http.MethodGet, "/ui/transcriber", nil)
+	r, _ := http.NewRequest(http.MethodGet, "/ui/admin/transcriber", nil)
 	for k, v := range hdr {
 		r.Header.Set(k, v)
 	}
@@ -114,32 +114,32 @@ func httpReq(hdr map[string]string) *http.Request {
 func TestLoginLockoutAndSafeNext(t *testing.T) {
 	app := adminApp(t, "pw")
 	for i := 0; i < loginMaxFails; i++ {
-		postWith(t, app, "/ui/login", url.Values{"password": {"x"}}, nil)
+		postWith(t, app, "/ui/admin/login", url.Values{"password": {"x"}}, nil)
 	}
-	r := postWith(t, app, "/ui/login", url.Values{"password": {"pw"}}, nil)
+	r := postWith(t, app, "/ui/admin/login", url.Values{"password": {"pw"}}, nil)
 	if cookieOf(r) != nil || !strings.Contains(r.Header().Get("Location"), "Too+many") {
 		t.Errorf("not locked out: %q", r.Header().Get("Location"))
 	}
 	app.auth.now = func() time.Time { return time.Now().Add(loginLockWindow + time.Minute) }
-	r = postWith(t, app, "/ui/login", url.Values{"password": {"pw"}, "next": {"https://evil.example/"}}, nil)
+	r = postWith(t, app, "/ui/admin/login", url.Values{"password": {"pw"}, "next": {"https://evil.example/"}}, nil)
 	if cookieOf(r) == nil || r.Header().Get("Location") != "/ui/summary" {
 		t.Errorf("after the lockout / open redirect: %q", r.Header().Get("Location"))
 	}
-	if r := postWith(t, app, "/ui/login", url.Values{"password": {"pw"}}, map[string]string{"Origin": "https://evil.example"}); r.Code != http.StatusForbidden {
+	if r := postWith(t, app, "/ui/admin/login", url.Values{"password": {"pw"}}, map[string]string{"Origin": "https://evil.example"}); r.Code != http.StatusForbidden {
 		t.Errorf("cross-site login: %d", r.Code)
 	}
 }
 
 func TestNoPasswordMeansReadOnly(t *testing.T) {
 	app := adminApp(t, "")
-	code, body := get(t, app, "/ui/transcriber", nil)
+	code, body := get(t, app, "/ui/admin/transcriber", nil)
 	if code != 200 || strings.Contains(body, ">Save<") || !strings.Contains(body, "dashboard.admin-password") {
 		t.Errorf("no password: %d", code)
 	}
-	if r := postWith(t, app, "/ui/transcriber/save", url.Values{"url": {"https://evil.example/"}}, nil); r.Code != http.StatusForbidden {
+	if r := postWith(t, app, "/ui/admin/transcriber/save", url.Values{"url": {"https://evil.example/"}}, nil); r.Code != http.StatusForbidden {
 		t.Errorf("save without a password configured: %d", r.Code)
 	}
-	if r := postWith(t, app, "/ui/login", url.Values{"password": {""}}, nil); cookieOf(r) != nil {
+	if r := postWith(t, app, "/ui/admin/login", url.Values{"password": {""}}, nil); cookieOf(r) != nil {
 		t.Error("login without a password configured")
 	}
 }

@@ -73,6 +73,7 @@ type Worker struct {
 	settings api.TranscriberSettings
 	file     api.TranscriberSettings
 	client   Transcriber
+	patterns []string // the transcription filter (filter.go)
 
 	queue  chan item
 	mu     sync.Mutex
@@ -109,12 +110,18 @@ func NewWorker(db *sql.DB, file api.TranscriberSettings, opt Options) *Worker {
 		ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	s := w.file
-	if saved, ok, err := loadSettings(db); err != nil {
+	saved, ok, err := loadSettings(db)
+	if err != nil {
 		slog.Error("transcriber settings saved on the dashboard not read; using the config file's", "err", err)
 	} else if ok {
 		s = saved
 	}
 	w.apply(s)
+	if w.patterns, err = loadPatterns(db); err != nil {
+		slog.Error("transcription filter not read: no call is transcribed until it is set again", "err", err)
+		w.patterns = []string{}
+	}
+	slog.Info("transcription filter", "patterns", w.patterns)
 	return w
 }
 
@@ -122,9 +129,6 @@ func NewWorker(db *sql.DB, file api.TranscriberSettings, opt Options) *Worker {
 const settingsProperty = "transcriber.settings"
 
 func normalize(s api.TranscriberSettings) api.TranscriberSettings {
-	if s.Mode != "manual" {
-		s.Mode = "auto"
-	}
 	s.URL = strings.TrimSpace(s.URL)
 	s.Model = strings.TrimSpace(s.Model)
 	s.Language = strings.TrimSpace(s.Language)
@@ -168,7 +172,7 @@ func (w *Worker) apply(s api.TranscriberSettings) {
 	if s.FromUI {
 		source = "dashboard"
 	}
-	slog.Info("transcriber "+state, "settings_from", source, "mode", s.Mode, "url", s.URL, "model", s.Model,
+	slog.Info("transcriber "+state, "settings_from", source, "url", s.URL, "model", s.Model,
 		"language", s.Language, "api_key", s.APIKey != "")
 }
 
@@ -250,12 +254,60 @@ func (w *Worker) Test(ctx context.Context) (string, error) {
 }
 
 // NoteFinal queues a stream whose final report was just stored, when the
-// transcriber is on in auto mode. Called on the ingest goroutine: never blocks.
-func (w *Worker) NoteFinal(streamID int64) {
-	if s := w.Settings(); !s.Enabled || s.Mode != "auto" {
-		return
+// transcriber is on and the stream's call matches the filter (its SIP peers
+// and Call-ID as the final report carries them). Called on the ingest
+// goroutine: never blocks.
+func (w *Worker) NoteFinal(streamID int64, caller, callee, callID string) {
+	w.smu.Lock()
+	on, match := w.settings.Enabled, MatchPatterns(w.patterns, caller, callee, callID)
+	w.smu.Unlock()
+	if on && match {
+		w.add(streamID, w.now().Add(w.opt.Settle))
 	}
-	w.add(streamID, w.now().Add(w.opt.Settle))
+}
+
+// Patterns returns the transcription filter.
+func (w *Worker) Patterns() []string {
+	w.smu.Lock()
+	defer w.smu.Unlock()
+	return append([]string{}, w.patterns...)
+}
+
+// setPatterns stores a new filter and puts it in force.
+func (w *Worker) setPatterns(change func([]string) []string) error {
+	w.smu.Lock()
+	defer w.smu.Unlock()
+	next := change(w.patterns)
+	if err := savePatterns(w.db, next); err != nil {
+		return err
+	}
+	w.patterns = next
+	slog.Info("transcription filter changed", "patterns", next)
+	return nil
+}
+
+// AddPatterns adds patterns to the filter ("*" = every call).
+func (w *Worker) AddPatterns(ps []string) error {
+	return w.setPatterns(func(cur []string) []string { return addPatterns(cur, ps) })
+}
+
+// RemovePattern removes a pattern from the filter.
+func (w *Worker) RemovePattern(p string) error {
+	p = NormalizePattern(p)
+	return w.setPatterns(func(cur []string) []string {
+		out := []string{}
+		for _, q := range cur {
+			if q != p {
+				out = append(out, q)
+			}
+		}
+		return out
+	})
+}
+
+// ClearPatterns empties the filter: no call is transcribed on its own.
+func (w *Worker) ClearPatterns() error {
+	return w.setPatterns(func([]string) []string { return []string{} })
 }
 
 // Enqueue queues streams at once (the dashboard's Transcribe button); returns

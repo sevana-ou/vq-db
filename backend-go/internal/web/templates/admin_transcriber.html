@@ -1,9 +1,11 @@
 {{define "content"}}
 {{$base := .Base}}
+{{template "admin-nav" .}}
 {{with .Data}}
 <div class="card">
-  <h2>Transcriber</h2>
-  <p class="muted">Speech-to-text of the audio vq-core decodes: finished streams are sent to a transcription service and the text is shown
+  <h2>Transcription service</h2>
+  <p class="muted">Speech-to-text of the audio vq-core decodes: the finished streams of the calls the
+    <a href="{{$base}}/ui/admin/filter">transcription filter</a> selects are sent to a transcription service, and the text is shown
     on the stream and SIP call pages. Any service with the OpenAI-compatible <span class="mono">/v1/audio/transcriptions</span> works:
     OpenAI, vq-transcribe (NVIDIA Parakeet on your own host), Groq, … Only streams with stored audio can be transcribed
     (vq-core's <span class="mono">server.publish-audio</span>).</p>
@@ -17,13 +19,8 @@
   {{if not .Available}}<p class="muted empty">The transcriber is not available in this process.</p>
   {{else}}
   {{$s := .S}}{{$ro := not .Editable}}
-  <form method="post" action="{{$base}}/ui/transcriber/save" class="settings-form">
+  <form method="post" action="{{$base}}/ui/admin/transcriber/save" class="settings-form">
     <label class="check"><input type="checkbox" name="enabled"{{if $s.Enabled}} checked{{end}}{{if $ro}} disabled{{end}}> Enabled</label>
-    <label>Mode
-      <select name="mode"{{if $ro}} disabled{{end}}>
-        <option value="auto"{{if eq $s.Mode "auto"}} selected{{end}}>auto: every finished stream with audio</option>
-        <option value="manual"{{if eq $s.Mode "manual"}} selected{{end}}>manual: only from the Transcribe buttons</option>
-      </select></label>
     <label>Service URL
       <input type="url" name="url" value="{{$s.URL}}" list="transcriber-urls" placeholder="https://api.openai.com/v1/audio/transcriptions"{{if $ro}} disabled{{end}}></label>
     <datalist id="transcriber-urls">{{range .Presets}}<option value="{{.URL}}">{{.Name}}</option>{{end}}</datalist>
@@ -39,8 +36,8 @@
   </form>
 
   <div class="toolbar section">
-    <form method="post" action="{{$base}}/ui/transcriber/test"><button type="submit" title="Send one second of a test tone with the saved settings">Test the service</button></form>
-    {{if and .Editable $s.FromUI}}<form method="post" action="{{$base}}/ui/transcriber/reset" onsubmit="return confirm('Forget the settings saved here and use the config file\'s transcriber block?')"><button type="submit">Use the config file's settings</button></form>{{end}}
+    <form method="post" action="{{$base}}/ui/admin/transcriber/test"><button type="submit" title="Send one second of a test tone with the saved settings">Test the service</button></form>
+    {{if and .Editable $s.FromUI}}<form method="post" action="{{$base}}/ui/admin/transcriber/reset" onsubmit="return confirm('Forget the settings saved here and use the config file\'s transcriber block?')"><button type="submit">Use the config file's settings</button></form>{{end}}
   </div>
 
   <p class="muted">{{if $s.FromUI}}These settings were saved on this page and replace the config file's <span class="mono">transcriber:</span> block (stored in the database, the API key included).{{else}}These are the config file's <span class="mono">transcriber:</span> settings.{{end}}

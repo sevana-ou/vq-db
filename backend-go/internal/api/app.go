@@ -65,6 +65,10 @@ type Deps struct {
 	// AdminPassword guards the dashboard's admin part (dashboard.admin-password:
 	// clear text or a `vq-db --hash-password` hash); empty = read-only.
 	AdminPassword string
+	// AdminCheck tells an admin's request (the dashboard's admin session, or
+	// "Authorization: Bearer <admin password>"): the /track changes need it.
+	// nil allows them (tests); the daemon always sets it.
+	AdminCheck func(*http.Request) bool
 	// Transcriber queues streams for speech-to-text and holds its settings.
 	Transcriber Transcriber
 	StaticDir   string
@@ -590,6 +594,11 @@ func (a *App) statsFilter(image string, start, end *int64, sipCallID string) fil
 }
 
 func (a *App) track(w http.ResponseWriter, r *http.Request, op bus.TrackOp, require bool) {
+	// changing the track list is an admin's: the dashboard moved it to the admin panel
+	if op != bus.TrackQuery && a.deps.AdminCheck != nil && !a.deps.AdminCheck(r) {
+		httpError(w, http.StatusUnauthorized, "admin login required: send Authorization: Bearer <the admin password>")
+		return
+	}
 	if a.deps.Control == nil {
 		httpError(w, http.StatusServiceUnavailable, "track-list control is not configured")
 		return

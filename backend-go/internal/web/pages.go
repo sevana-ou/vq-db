@@ -278,7 +278,7 @@ func (a *App) streamDetailPage(w http.ResponseWriter, r *http.Request) {
 		"CopyMD":    mapToMarkdown(d, "Stream "+id),
 		"AudioPath": "/audio?link_id=" + url.QueryEscape(id),
 	}
-	if v := a.streamTranscriptView(id, "/ui/stream/"+url.PathEscape(id)); v != nil {
+	if v := a.streamTranscriptView(id, "/ui/stream/"+url.PathEscape(id), a.auth.isAdmin(r)); v != nil {
 		data["Transcript"] = v
 	}
 	// Sevana R-factor is meaningless without a Sevana MOS.
@@ -572,7 +572,7 @@ func (a *App) sipCallDetailPage(w http.ResponseWriter, r *http.Request) {
 		"Outcome":    outcome,
 		"Streams":    streams,
 	}
-	if v := a.callTranscriptView(callID, "/ui/sip-call/"+url.PathEscape(callID)); v != nil {
+	if v := a.callTranscriptView(callID, "/ui/sip-call/"+url.PathEscape(callID), a.auth.isAdmin(r)); v != nil {
 		data["Transcript"] = v
 	}
 	if origin != nil {
@@ -585,7 +585,7 @@ func (a *App) sipCallDetailPage(w http.ResponseWriter, r *http.Request) {
 // ----- track ----- //
 
 func (a *App) trackPage(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{}
+	data := a.adminData("track")
 	if affected := intParam(r.URL.Query().Get("affected"), 0); affected > 0 {
 		data["Affected"] = affected
 	}
@@ -603,7 +603,7 @@ func (a *App) trackPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	a.render(w, r, "track.html", pageData{Nav: "track", Title: "Track list", Data: data})
+	a.render(w, r, "admin_track.html", pageData{Nav: "admin", Title: "Track list", Data: data})
 }
 
 func (a *App) trackAdd(w http.ResponseWriter, r *http.Request) {
@@ -627,7 +627,7 @@ func (a *App) trackClear(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) trackMutate(w http.ResponseWriter, r *http.Request, op bus.TrackOp, patterns []string, require bool) {
-	target := basePrefix(r) + "/ui/track"
+	target := basePrefix(r) + adminPrefix + "track"
 	if a.deps.Control != nil && (!require || len(patterns) > 0) {
 		ack := a.deps.Control.Send(op, patterns)
 		if ack.TransportOK && ack.OK {

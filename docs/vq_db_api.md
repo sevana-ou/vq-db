@@ -614,7 +614,6 @@ vq-db can turn the stored audio of a stream into text. It does not run a speech 
 ```yaml
 transcriber:
     enabled:      false
-    mode:         auto     # auto: every finished stream with stored audio; manual: only from the dashboard's Transcribe button
     url:          http://127.0.0.1:9000/v1/audio/transcriptions
     model:        nvidia/parakeet-tdt-0.6b-v3   # sent as `model`; empty = not sent
     language:     ''       # sent as `language`; empty = the service's default
@@ -623,16 +622,18 @@ transcriber:
     min-duration: 1s       # less audio is not sent (stored as skipped)
     max-duration: 2h       # nor more
     chunk:        300s     # longer audio goes in pieces of about this, cut at a quiet moment
-    ui-settings:  true     # false: the dashboard's Transcriber page is read-only
+    ui-settings:  true     # false: the admin panel shows these settings read-only
 ```
 
-The **dashboard's Transcriber page** (`/ui/transcriber`) is the dashboard's admin part: it needs the password in `dashboard.admin-password` (the output of `vq-db --hash-password`, a PBKDF2-SHA256 hash, or the password in clear text). Logging in (`/ui/login`) sets an HttpOnly, SameSite=Lax cookie (Secure over HTTPS, also behind a proxy sending `X-Forwarded-Proto: https`) that lasts the browser session (at most 12 hours), or 30 days with "Remember me for 30 days". The cookie carries only an expiry and an HMAC; its key is a secret stored in `rtpmon_property` (`dashboard.session-secret`) combined with the password, so logins survive restarts and changing the password ends them all. Five wrong passwords from one address lock that address out for 15 minutes. Without `admin-password` the page is read-only. It shows and changes `enabled`, `mode`, `url`, `model`, `language` and `api-key`, and has a button that sends a one-second test tone. Settings saved there are stored in the database (`rtpmon_property` row `transcriber.settings`, the API key in clear text) and replace the config file's block, also after a restart, until "Use the config file's settings" is pressed. The page never shows the stored key, only its last four characters. A URL with another host than the key was entered for drops the key. The forms refuse cross-site posts. `transcriber.ui-settings: false` makes the page read-only even for the admin. The rest of the dashboard has no login; serve it over HTTPS (reverse proxy) so the admin password and cookie are not sent in clear text.
+**Which calls are transcribed** is the admin panel's transcription filter (see [Admin panel](#admin-panel)), a list of patterns that works like vq-core's track list: patterns are trimmed and lower-cased, and a call is transcribed when a pattern is part of its caller or callee SIP address or its Call-ID, as the stream's final report carries them. An empty list, the default, transcribes no call; the pattern `*` transcribes every call, with or without SIP. The filter is stored in `rtpmon_property` (`transcriber.patterns`). An admin's Transcribe button on the stream and call pages transcribes a stream whatever the filter.
 
-Only streams with audio in `rtpmon_audio` can be transcribed, that is the streams vq-core decoded and published audio for (`server.publish-audio`, see the AGENTS.md "Decoded audio" note). A stream is transcribed once, about 5 s after its final report is stored (`mode: auto`), from all its stored chunks laid on its timeline and converted to 16 kHz mono WAV; a call in progress has no transcript yet. One request runs at a time. Digital silence is not sent (`silent`). While the service is unreachable or answers 5xx / 429 a stream is retried five times over about 8 minutes, then stored as `error`; the dashboard's button sends it again. vq-db asks for `verbose_json` (timed segments) and falls back to `json` for good when the service refuses it; without timestamps a piece of audio is one segment. A stream finishing while 1024 streams wait is not queued (log line `transcriber queue full`).
+The service settings (`enabled`, `url`, `model`, `language`, `api-key`) can also be set in the admin panel. Settings saved there are stored in the database (`rtpmon_property` row `transcriber.settings`, the API key in clear text) and replace the config file's block, also after a restart, until "Use the config file's settings" is pressed. The page never shows the stored key, only its last four characters. A URL with another host than the key was entered for drops the key, and "Test the service" sends a one-second test tone. `transcriber.ui-settings: false` makes these settings read-only in the panel.
+
+Only streams with audio in `rtpmon_audio` can be transcribed, that is the streams vq-core decoded and published audio for (`server.publish-audio`, see the AGENTS.md "Decoded audio" note). A stream of a selected call is transcribed once, about 5 s after its final report is stored, from all its stored chunks laid on its timeline and converted to 16 kHz mono WAV; a call in progress has no transcript yet. One request runs at a time. Digital silence is not sent (`silent`). While the service is unreachable or answers 5xx / 429 a stream is retried five times over about 8 minutes, then stored as `error`; an admin's Transcribe button sends it again. vq-db asks for `verbose_json` (timed segments) and falls back to `json` for good when the service refuses it; without timestamps a piece of audio is one segment. A stream finishing while 1024 streams wait is not queued (log line `transcriber queue full`).
 
 Transcripts are stored in `rtpmon_transcripts`, one row per stream, and deleted with the stream (`records-lifetime`, `records-limit`). `audio-lifetime` does not remove them.
 
-The dashboard shows a "Transcript" card on the stream page, and on the SIP call page all parties' lines on the call's timeline, each party a letter (A, B, …) with its sender address. Both pages have a Transcribe button while the transcriber is on and the stream has audio. The card updates itself while a stream is queued.
+The dashboard shows a "Transcript" card on the stream page, and on the SIP call page all parties' lines on the call's timeline, each party a letter (A, B, …) with its sender address. For a logged-in admin both pages have a Transcribe button while the transcriber is on and the stream has audio. The card updates itself while a stream is queued.
 
 ### `GET /transcript` — a stream's transcript
 
@@ -658,6 +659,18 @@ The dashboard shows a "Transcript" card on the stream page, and on the SIP call 
 ```
 
 `enabled` is whether streams are transcribed now. `transcript` is `null` until the stream is transcribed. `status`: `done` (`text` may be empty when no speech was recognised), `silent`, `skipped` (`error` says why), `error` (`error` holds the service's answer). `start_ms` is the capture time (UNIX ms) the audio starts at; segment times are ms from it. `422` without `link_id`.
+
+## Admin panel
+
+The dashboard's admin panel, `/ui/admin/`, holds what changes the monitoring: **Transcription service** (where audio is sent, see [Transcripts](#transcripts)), **Transcription filter** (which calls are transcribed) and vq-core's **Track list** (which calls are decoded). It is guarded by one password, `dashboard.admin-password`: the output of `vq-db --hash-password` (PBKDF2-SHA256), or the password in clear text. Without it the panel is read-only. A fresh `install.sh` sets a random password and leaves it in `etc/admin-password.txt`.
+
+- **Login** (`/ui/admin/login`) sets an HttpOnly, SameSite=Lax cookie, Secure over HTTPS (also behind a proxy sending `X-Forwarded-Proto: https`). It lasts the browser session (at most 12 hours), or 30 days with "Remember me for 30 days". The cookie carries only an expiry and an HMAC. Its key is a secret stored in `rtpmon_property` (`dashboard.session-secret`) combined with the password, so logins survive restarts and changing the password ends them all.
+- **Lockout:** five wrong passwords from one address lock that address out for 15 minutes.
+- **Forms** refuse cross-site posts.
+- **Old addresses** `/ui/track`, `/ui/transcriber` and `/ui/login` redirect into the panel.
+- **JSON API:** the track-list changes, `GET /track/add`, `/track/remove` and `/track/replace`, need an admin too: the dashboard's session cookie, or `Authorization: Bearer <admin password>` for scripts, with the same lockout. Without a configured password they answer `401`. `GET /track` stays open.
+
+The rest of the dashboard has no login. Serve it over HTTPS (reverse proxy), so the password and the cookie are not sent in clear text.
 
 ## Voice-agent and synthetic-speech estimates
 

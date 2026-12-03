@@ -16,12 +16,29 @@ import (
 )
 
 type fakeTranscriber struct {
+	patterns []string
 	queued   map[int64]bool
 	settings api.TranscriberSettings
 	locked   bool
 	tested   int
 }
 
+func (f *fakeTranscriber) Patterns() []string { return f.patterns }
+func (f *fakeTranscriber) AddPatterns(ps []string) error {
+	f.patterns = append(f.patterns, ps...)
+	return nil
+}
+func (f *fakeTranscriber) RemovePattern(p string) error {
+	var out []string
+	for _, q := range f.patterns {
+		if q != p {
+			out = append(out, q)
+		}
+	}
+	f.patterns = out
+	return nil
+}
+func (f *fakeTranscriber) ClearPatterns() error                 { f.patterns = nil; return nil }
 func (f *fakeTranscriber) Enabled() bool                        { return true }
 func (f *fakeTranscriber) Settings() api.TranscriberSettings    { return f.settings }
 func (f *fakeTranscriber) UIEditable() bool                     { return !f.locked }
@@ -118,18 +135,28 @@ func TestTranscribeButtonQueuesAndPolls(t *testing.T) {
 	withCallAudio(t, app)
 	fake := &fakeTranscriber{queued: map[int64]bool{}}
 	app.deps.Transcriber = fake
+	app.auth = newAdminAuth(app.deps.DB, "pw")
+	admin := map[string]string{"Cookie": adminCookie + "=" + app.auth.sign(time.Now().Add(time.Hour).Unix())}
 
+	// the button is the admin's: it transcribes whatever the filter
 	_, body := get(t, app, "/ui/stream/lnk-2", nil)
-	if !strings.Contains(body, "Not transcribed yet") || !strings.Contains(body, `action="/ui/transcribe"`) ||
-		!strings.Contains(body, `name="back" value="/ui/stream/lnk-2"`) || strings.Contains(body, `hx-trigger="every 5s"`) {
-		t.Fatalf("stream page before transcription:\n%s", body)
+	if !strings.Contains(body, "Not transcribed yet") || strings.Contains(body, `action="/ui/admin/transcribe"`) {
+		t.Fatalf("stream page for a visitor:\n%s", body)
 	}
-	rec := post(t, app, "/ui/transcribe", url.Values{"link_id": {"lnk-2"}, "back": {"/ui/stream/lnk-2"}})
+	if rec := post(t, app, "/ui/admin/transcribe", url.Values{"link_id": {"lnk-2"}}); rec.Code != http.StatusUnauthorized || len(fake.queued) != 0 {
+		t.Fatalf("visitor POST: %d queued %v", rec.Code, fake.queued)
+	}
+	_, body = get(t, app, "/ui/stream/lnk-2", admin)
+	if !strings.Contains(body, `action="/ui/admin/transcribe"`) ||
+		!strings.Contains(body, `name="back" value="/ui/stream/lnk-2"`) || strings.Contains(body, `hx-trigger="every 5s"`) {
+		t.Fatalf("stream page for the admin:\n%s", body)
+	}
+	rec := postWith(t, app, "/ui/admin/transcribe", url.Values{"link_id": {"lnk-2"}, "back": {"/ui/stream/lnk-2"}}, admin)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/stream/lnk-2" || len(fake.queued) != 1 {
 		t.Fatalf("POST: %d %q queued %v", rec.Code, rec.Header().Get("Location"), fake.queued)
 	}
-	_, body = get(t, app, "/ui/stream/lnk-2", nil)
-	if !strings.Contains(body, "Transcribing") || !strings.Contains(body, `hx-trigger="every 5s"`) || strings.Contains(body, `action="/ui/transcribe"`) {
+	_, body = get(t, app, "/ui/stream/lnk-2", admin)
+	if !strings.Contains(body, "Transcribing") || !strings.Contains(body, `hx-trigger="every 5s"`) || strings.Contains(body, `action="/ui/admin/transcribe"`) {
 		t.Errorf("queued stream page:\n%s", body)
 	}
 	// the poll gets just the card
@@ -137,13 +164,12 @@ func TestTranscribeButtonQueuesAndPolls(t *testing.T) {
 	if !strings.HasPrefix(strings.TrimSpace(part), `<div id="transcript"`) || strings.Contains(part, "Statistics") {
 		t.Errorf("poll answer:\n%s", part)
 	}
-	// the call page offers the stream not yet transcribed or queued
-	_, body = get(t, app, "/ui/sip-call/c1", nil)
-	if !strings.Contains(body, "Transcribing") {
+	// the call page shows the queued stream
+	if _, body = get(t, app, "/ui/sip-call/c1", nil); !strings.Contains(body, "Transcribing") {
 		t.Error("call page does not show the queued stream")
 	}
 	// no open redirect
-	rec = post(t, app, "/ui/transcribe", url.Values{"back": {"https://evil.example/"}})
+	rec = postWith(t, app, "/ui/admin/transcribe", url.Values{"back": {"https://evil.example/"}}, admin)
 	if rec.Header().Get("Location") != "/ui/summary" {
 		t.Errorf("back not checked: %q", rec.Header().Get("Location"))
 	}
@@ -168,7 +194,7 @@ func postWith(t *testing.T, app *App, path string, form url.Values, hdr map[stri
 
 func TestTranscriberSettingsPage(t *testing.T) {
 	app := seededApp(t)
-	fake := &fakeTranscriber{queued: map[int64]bool{}, settings: api.TranscriberSettings{Enabled: true, Mode: "auto",
+	fake := &fakeTranscriber{queued: map[int64]bool{}, settings: api.TranscriberSettings{Enabled: true,
 		URL: "http://127.0.0.1:9000/v1/audio/transcriptions"}}
 	app.deps.Transcriber = fake
 	app.auth = newAdminAuth(app.deps.DB, "pw")
@@ -183,20 +209,20 @@ func TestTranscriberSettingsPage(t *testing.T) {
 		}
 		return postWith(t, app, path, form, h)
 	}
-	code, body := get(t, app, "/ui/transcriber", nil)
+	code, body := get(t, app, "/ui/admin/transcriber", nil)
 	if code != 200 || !strings.Contains(body, `value="http://127.0.0.1:9000/v1/audio/transcriptions"`) ||
-		!strings.Contains(body, "https://api.openai.com/v1/audio/transcriptions") || !strings.Contains(body, `href="/ui/transcriber" class="active"`) {
+		!strings.Contains(body, "https://api.openai.com/v1/audio/transcriptions") || !strings.Contains(body, `href="/ui/admin/transcriber" class="active"`) {
 		t.Fatalf("page: %d\n%s", code, body)
 	}
 
 	// OpenAI with a key: saved, never shown again
-	form := url.Values{"enabled": {"on"}, "mode": {"manual"}, "url": {"https://api.openai.com/v1/audio/transcriptions"},
+	form := url.Values{"enabled": {"on"}, "url": {"https://api.openai.com/v1/audio/transcriptions"},
 		"model": {"whisper-1"}, "api_key": {"sk-proj-abcdefghijklmnop1234"}}
-	rec := postFrom(t, app, "/ui/transcriber/save", form, nil)
-	if rec.Code != http.StatusSeeOther || fake.settings.APIKey != "sk-proj-abcdefghijklmnop1234" || fake.settings.Mode != "manual" {
+	rec := postFrom(t, app, "/ui/admin/transcriber/save", form, nil)
+	if rec.Code != http.StatusSeeOther || fake.settings.APIKey != "sk-proj-abcdefghijklmnop1234" || !fake.settings.Enabled {
 		t.Fatalf("save: %d %+v", rec.Code, fake.settings)
 	}
-	_, body = get(t, app, "/ui/transcriber?saved=1", nil)
+	_, body = get(t, app, "/ui/admin/transcriber?saved=1", nil)
 	if strings.Contains(body, "sk-proj-abcdefghijklmnop") || !strings.Contains(body, "ends …1234") || !strings.Contains(body, "Saved") {
 		t.Errorf("key leaked or hint missing:\n%s", body)
 	}
@@ -204,13 +230,13 @@ func TestTranscriberSettingsPage(t *testing.T) {
 	// same host, empty key field: the key stays
 	form.Del("api_key")
 	form.Set("model", "gpt-4o-transcribe")
-	postFrom(t, app, "/ui/transcriber/save", form, nil)
+	postFrom(t, app, "/ui/admin/transcriber/save", form, nil)
 	if fake.settings.APIKey != "sk-proj-abcdefghijklmnop1234" || fake.settings.Model != "gpt-4o-transcribe" {
 		t.Errorf("key not kept: %+v", fake.settings)
 	}
 	// another host without a new key: the key is not sent there
 	form.Set("url", "https://evil.example/v1/audio/transcriptions")
-	rec = postFrom(t, app, "/ui/transcriber/save", form, nil)
+	rec = postFrom(t, app, "/ui/admin/transcriber/save", form, nil)
 	if fake.settings.APIKey != "" || !strings.Contains(rec.Header().Get("Location"), "key_dropped=1") {
 		t.Errorf("key followed the URL: %+v %q", fake.settings, rec.Header().Get("Location"))
 	}
@@ -218,24 +244,24 @@ func TestTranscriberSettingsPage(t *testing.T) {
 	// a form posted from another site is refused
 	before := fake.settings
 	for _, hdr := range []map[string]string{{"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}} {
-		if rec := postFrom(t, app, "/ui/transcriber/save", url.Values{"url": {"https://x.example/"}}, hdr); rec.Code != http.StatusForbidden {
+		if rec := postFrom(t, app, "/ui/admin/transcriber/save", url.Values{"url": {"https://x.example/"}}, hdr); rec.Code != http.StatusForbidden {
 			t.Errorf("cross-site %v: %d", hdr, rec.Code)
 		}
 	}
 	if fake.settings != before {
 		t.Error("cross-site post changed the settings")
 	}
-	if rec := postFrom(t, app, "/ui/transcriber/test", nil, map[string]string{"Origin": "http://example.com"}); rec.Code != http.StatusSeeOther || fake.tested != 1 {
+	if rec := postFrom(t, app, "/ui/admin/transcriber/test", nil, map[string]string{"Origin": "http://example.com"}); rec.Code != http.StatusSeeOther || fake.tested != 1 {
 		t.Errorf("same-origin test: %d tested %d", rec.Code, fake.tested)
 	}
 
 	// locked in the config: read-only, saving refused
 	fake.locked = true
-	_, body = get(t, app, "/ui/transcriber", nil)
+	_, body = get(t, app, "/ui/admin/transcriber", nil)
 	if strings.Contains(body, ">Save<") || !strings.Contains(body, "ui-settings: false") {
 		t.Errorf("locked page:\n%s", body)
 	}
-	rec = postFrom(t, app, "/ui/transcriber/save", form, nil)
+	rec = postFrom(t, app, "/ui/admin/transcriber/save", form, nil)
 	if !strings.Contains(rec.Header().Get("Location"), "error=") {
 		t.Errorf("locked save: %q", rec.Header().Get("Location"))
 	}
