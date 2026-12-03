@@ -86,6 +86,22 @@ var createTableStmts = []string{
 		samples INTEGER,
 		event_timestamp INTEGER NOT NULL
 	)`,
+	// Speech-to-text of a stream's stored audio (internal/transcribe), one row
+	// per stream, deleted with it. status: done | silent | skipped | error.
+	// start_ms is the capture time the audio starts at; segments is a JSON
+	// array of {start_ms, end_ms, text}, relative to start_ms.
+	`CREATE TABLE IF NOT EXISTS rtpmon_transcripts (
+		stream_id INTEGER PRIMARY KEY,
+		created_ts INTEGER NOT NULL,
+		status VARCHAR(16) NOT NULL,
+		start_ms INTEGER,
+		duration_ms INTEGER,
+		language VARCHAR(32),
+		model VARCHAR(256),
+		text TEXT,
+		segments TEXT,
+		error TEXT
+	)`,
 	`CREATE TABLE IF NOT EXISTS rtpmon_audio (
 		id INTEGER PRIMARY KEY,
 		stream_id INTEGER NOT NULL,

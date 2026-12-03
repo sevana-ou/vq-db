@@ -278,6 +278,9 @@ func (a *App) streamDetailPage(w http.ResponseWriter, r *http.Request) {
 		"CopyMD":    mapToMarkdown(d, "Stream "+id),
 		"AudioPath": "/audio?link_id=" + url.QueryEscape(id),
 	}
+	if v := a.streamTranscriptView(id, "/ui/stream/"+url.PathEscape(id)); v != nil {
+		data["Transcript"] = v
+	}
 	// Sevana R-factor is meaningless without a Sevana MOS.
 	if toF64(d["sevana_mos"]) != 0 {
 		data["Rfactor"] = rawString(d["sevana_rfactor"])
@@ -568,6 +571,9 @@ func (a *App) sipCallDetailPage(w http.ResponseWriter, r *http.Request) {
 		"EventCount": len(evs),
 		"Outcome":    outcome,
 		"Streams":    streams,
+	}
+	if v := a.callTranscriptView(callID, "/ui/sip-call/"+url.PathEscape(callID)); v != nil {
+		data["Transcript"] = v
 	}
 	if origin != nil {
 		data["Caller"] = rawString(origin["caller"])

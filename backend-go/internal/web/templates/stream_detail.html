@@ -67,6 +67,8 @@
   <p><a class="btn" href="{{$base}}{{.AudioPath}}" download>⭳ Download WAV</a></p>
 </div>
 
+{{template "transcript" $}}
+
 {{if .Chunks}}
 <div class="card section">
   <h2>Stream chunks</h2>

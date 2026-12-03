@@ -396,9 +396,12 @@ If `call_id` is missing the server returns HTTP `503` with `{"error":"Param call
     { "id": 1255, "event_type": 2, "event_type_label": "end", "call_id": "9f6e@pbx.example",
       "timestamp": 1716626042777, "duration": 58654, "bye_direction": 2,
       "bye_direction_label": "callee_to_caller", "response_codes": "200" }
-  ]
+  ],
+  "transcripts": []
 }
 ```
+
+`transcripts` lists the stored transcripts of the call's streams, in the order their audio starts (each shaped as in [`GET /transcript`](#get-transcript--a-streams-transcript)); empty when there is none.
 
 ### `GET /sip_events` — flat event log
 
@@ -595,6 +598,55 @@ dashboard:
 
 The dashboard's call page plays it in a "Call recording" card (with downloads, mono and stereo) whenever a stream of the call has audio; the per-stream Play buttons remain.
 
+## Transcripts
+
+vq-db can turn the stored audio of a stream into text. It does not run a speech model itself: it sends the audio to an external speech-to-text service through the OpenAI-compatible `POST /v1/audio/transcriptions` (multipart `file`, `response_format`, optional `model` / `language`, optional bearer key). The NVIDIA Parakeet NIM and `scripts/parakeet_server.py` (NeMo, `nvidia/parakeet-tdt-0.6b-v3` by default) both serve it. **Off by default**: nothing leaves vq-db unless `transcriber.enabled` is on.
+
+```yaml
+transcriber:
+    enabled:      false
+    mode:         auto     # auto: every finished stream with stored audio; manual: only from the dashboard's Transcribe button
+    url:          http://127.0.0.1:9000/v1/audio/transcriptions
+    model:        nvidia/parakeet-tdt-0.6b-v3   # sent as `model`; empty = not sent
+    language:     ''       # sent as `language`; empty = the service's default
+    api-key:      ''       # sent as "Authorization: Bearer ..."
+    timeout:      300s     # one request
+    min-duration: 1s       # less audio is not sent (stored as skipped)
+    max-duration: 2h       # nor more
+    chunk:        300s     # longer audio goes in pieces of about this, cut at a quiet moment
+```
+
+Only streams with audio in `rtpmon_audio` can be transcribed, that is the streams vq-core decoded and published audio for (`server.publish-audio`, see the AGENTS.md "Decoded audio" note). A stream is transcribed once, about 5 s after its final report is stored (`mode: auto`), from all its stored chunks laid on its timeline and converted to 16 kHz mono WAV; a call in progress has no transcript yet. One request runs at a time. Digital silence is not sent (`silent`). While the service is unreachable or answers 5xx / 429 a stream is retried five times over about 8 minutes, then stored as `error`; the dashboard's button sends it again. vq-db asks for `verbose_json` (timed segments) and falls back to `json` for good when the service refuses it; without timestamps a piece of audio is one segment. A stream finishing while 1024 streams wait is not queued (log line `transcriber queue full`).
+
+Transcripts are stored in `rtpmon_transcripts`, one row per stream, and deleted with the stream (`records-lifetime`, `records-limit`). `audio-lifetime` does not remove them.
+
+The dashboard shows a "Transcript" card on the stream page, and on the SIP call page all parties' lines on the call's timeline, each party a letter (A, B, …) with its sender address. Both pages have a Transcribe button while the transcriber is on and the stream has audio. The card updates itself while a stream is queued.
+
+### `GET /transcript` — a stream's transcript
+
+| Parameter | Required | Description |
+| --------- | -------- | ----------- |
+| `link_id` | yes      | The stream id (`stream_id` in `/stats`). |
+
+```json
+{
+  "instance":  { "id": "agent_1", "name": "First instance" },
+  "stream_id": "5f0c…",
+  "enabled":   true,
+  "has_audio": true,
+  "queued":    false,
+  "transcript": {
+    "stream_id": "5f0c…", "source": "10.0.0.1:4000", "destination": "10.0.0.2:5000",
+    "status": "done", "created_ms": 1764770000000, "start_ms": 1764769940000, "duration_ms": 58000,
+    "language": "", "model": "nvidia/parakeet-tdt-0.6b-v3", "error": "",
+    "text": "Hello, this is Alice. …",
+    "segments": [ { "start_ms": 320, "end_ms": 2480, "text": "Hello, this is Alice." } ]
+  }
+}
+```
+
+`transcript` is `null` until the stream is transcribed. `status`: `done` (`text` may be empty when no speech was recognised), `silent`, `skipped` (`error` says why), `error` (`error` holds the service's answer). `start_ms` is the capture time (UNIX ms) the audio starts at; segment times are ms from it. `422` without `link_id`.
+
 ## Voice-agent and synthetic-speech estimates
 
 Two estimates come ready-made from vq-core and are stored, returned and shown as they are; vq-db computes neither. **Both are unvalidated cues for trends, alarms and triage, not verdicts on a single call.** Design and limits: `TURN_TAKING.md`, and vq-core's `docs/synthetic-speech/README.md`.
@@ -744,7 +796,7 @@ database:
 
   SIP events (`/sip_calls`, `/sip_call`, `/sip_events`) are not tied to a stream, so they are pruned independently by their own event timestamp under the same `records-lifetime`.
 
-- **`database.audio-lifetime`** — bounds how long decoded-audio rows are retained, independently of the record lifetime. Once audio is swept, `decoded_filename` on a stream may reference data that is no longer present.
+- **`database.audio-lifetime`** — bounds how long decoded-audio rows are retained, independently of the record lifetime. Once audio is swept, `decoded_filename` on a stream may reference data that is no longer present. Transcripts stay: they go with the stream record.
 
 - **`database.compact`** (default `true`, SQLite files only) — gives the space of swept rows back to the filesystem. Without it an SQLite file never shrinks: deleted rows only free pages inside the file for later reuse. vq-db runs SQLite in incremental auto-vacuum mode, and each sweep ends by returning the freed pages, 8 MB per write transaction and at most a minute per sweep (log line `cleanup compact`). A database created before this setting existed is converted once at startup with a full `VACUUM`. It rewrites the live data under an exclusive lock, so ingest starts only when it finishes (log lines `compacting database` / `database compacted`). It is skipped, with a warning, when the disk lacks room for it: about twice the live data next to the database plus 64 MB. A skipped conversion is retried at the next start. `false` turns off both the conversion and the sweeps' compaction.
 

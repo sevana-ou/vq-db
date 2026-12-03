@@ -54,6 +54,33 @@
 
 {{define "synthetic-score"}}{{with synth .synthetic_score .synthetic_provisional_score}}<span class="chip {{.Tone}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{else}}<span class="muted">—</span>{{end}}{{end}}
 
+{{/* The transcript card of the stream and SIP call pages (.Data.Transcript, a
+   transcriptView). While a stream is queued it polls itself: the block name
+   is its element id, so render() answers the poll with just this card. */}}
+{{define "transcript"}}{{$base := .Base}}{{with .Data.Transcript}}
+<div id="transcript" class="card section"{{if .Queued}} hx-get="{{$.SelfURL}}" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
+  <div class="card-head">
+    <h2>Transcript</h2>
+    <span class="spacer"></span>
+    {{if .CopyText}}<button type="button" class="small-btn" data-copy-text="{{.CopyText}}">Copy text</button>{{end}}
+  </div>
+  {{if .Parties}}<p class="transcript-parties">{{range .Parties}}<span><span class="chip {{.Tone}}">{{.Party}}</span> <span class="mono muted">{{.Text}}</span></span>{{end}}</p>{{end}}
+  {{if .Lines}}<div class="transcript">
+    {{range .Lines}}<div class="tr-line"><span class="tr-time mono muted">{{.Time}}</span>{{if .Party}}<span class="chip {{.Tone}}">{{.Party}}</span>{{end}}<span class="tr-text">{{.Text}}</span></div>
+    {{end}}</div>{{end}}
+  {{range .Notes}}<p class="muted">{{if .Party}}<span class="chip {{.Tone}}">{{.Party}}</span> {{end}}{{if .Error}}<span class="chip danger">⚠</span> {{end}}{{.Text}}</p>{{end}}
+  {{if .Queued}}<p class="muted">⏳ Transcribing… this card updates by itself.</p>
+  {{else if not .Done}}<p class="muted">{{if .HasAudio}}Not transcribed yet.{{else}}No audio stored, so there is nothing to transcribe.{{end}}</p>{{end}}
+  {{if .Meta}}<p class="muted transcript-meta">{{.Meta}}</p>{{end}}
+  {{if .LinkIDs}}<form method="post" action="{{$base}}/ui/transcribe">
+    {{range .LinkIDs}}<input type="hidden" name="link_id" value="{{.}}">{{end}}
+    <input type="hidden" name="back" value="{{.Back}}">
+    <button type="submit">{{.ButtonTxt}}</button>
+  </form>{{end}}
+  {{if not .On}}<p class="muted transcript-meta">The transcriber is off (transcriber.enabled in the config); stored transcripts stay visible.</p>{{end}}
+</div>
+{{end}}{{end}}
+
 {{define "pager"}}
 <div class="pager">
   <span>Rows per page</span>

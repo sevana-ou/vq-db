@@ -9,7 +9,7 @@
 #
 # vq-db reads only the blocks below: logging, server.instance, server.zeromq-*,
 # server.track-resync-interval, server.ghost-stream-timeout, server.pidfile-db,
-# dashboard, database.
+# dashboard, database, pvqa.config, alarm, transcriber.
 
 logging:
     level:    info                  # critical | error | warning | info | debug
@@ -108,3 +108,21 @@ database:
 #      limit:       10                   # % of the window's calls
 #      interval:    1h
 #      webhook:     https://hooks.example.com/vq
+
+# Speech-to-text of the stored audio (docs/vq_db_api.md, "Transcripts"). OFF by
+# default: when enabled, vq-db sends each finished stream's decoded audio (only
+# streams vq-core published audio for: server.publish-audio) to this
+# OpenAI-compatible transcription service and shows the text on the stream and
+# SIP call pages. NVIDIA Parakeet: the Parakeet NIM, or
+# scripts/parakeet_server.py on a host with the model (a GPU is advised).
+#transcriber:
+#    enabled:      true
+#    mode:         auto                 # auto | manual (only the dashboard's Transcribe button)
+#    url:          http://127.0.0.1:9000/v1/audio/transcriptions
+#    model:        nvidia/parakeet-tdt-0.6b-v3
+#    language:     ''                   # empty = the service's default
+#    api-key:      ''
+#    timeout:      300s
+#    min-duration: 1s
+#    max-duration: 2h
+#    chunk:        300s                 # longer audio is sent in pieces, cut at a quiet moment

@@ -32,6 +32,7 @@ import (
 	"github.com/sevana-ou/vq-db/internal/model"
 	"github.com/sevana-ou/vq-db/internal/pvqa"
 	"github.com/sevana-ou/vq-db/internal/state"
+	"github.com/sevana-ou/vq-db/internal/transcribe"
 	"github.com/sevana-ou/vq-db/internal/web"
 	"github.com/sevana-ou/vq-db/internal/worker"
 )
@@ -150,6 +151,9 @@ func run() int {
 	}
 
 	alarms := buildAlarms(cfg, conn)
+	// Set up before the bus starts: in auto mode the writer reports each
+	// stored final report to it.
+	transcriber := buildTranscriber(cfg, conn, writer)
 
 	registry := state.NewActiveStreamRegistry(cfg.AgentID, cfg.AgentName)
 	snapshot := state.NewInstanceSnapshot()
@@ -189,6 +193,9 @@ func run() int {
 	if control != nil {
 		deps.Control = control
 	}
+	if transcriber != nil {
+		deps.Transcriber = transcriber
+	}
 	if cfg.DashboardRoot != "" {
 		slog.Info("dashboard.root is deprecated and ignored — the dashboard is embedded in the binary", "root", cfg.DashboardRoot)
 	}
@@ -219,6 +226,9 @@ func run() int {
 	}
 	if alarms != nil {
 		alarms.engine.Start(alarmCheckEvery)
+	}
+	if transcriber != nil {
+		transcriber.Start()
 	}
 
 	server := &http.Server{
@@ -253,6 +263,9 @@ func run() int {
 	}
 	if trackSync != nil {
 		trackSync.Stop()
+	}
+	if transcriber != nil {
+		transcriber.Stop()
 	}
 	if alarms != nil {
 		alarms.engine.Stop()
@@ -317,6 +330,30 @@ func loadDetectorThresholds(path string) {
 	}
 	pvqa.SetDefaultThresholds(thresholds)
 	slog.Info("detector thresholds loaded", "pvqa_config", path, "detectors", len(thresholds))
+}
+
+// buildTranscriber builds the speech-to-text worker when transcriber.enabled
+// is on; nil otherwise. In auto mode every stored final report queues its
+// stream.
+func buildTranscriber(cfg *config.Config, conn *sql.DB, writer *db.Writer) *transcribe.Worker {
+	tc := cfg.Transcriber
+	if !tc.Enabled {
+		return nil
+	}
+	client := transcribe.NewClient(tc.URL, tc.Model, tc.Language, tc.APIKey, time.Duration(tc.TimeoutS)*time.Second)
+	w := transcribe.NewWorker(conn, client, transcribe.Options{
+		Model:       tc.Model,
+		MinDuration: time.Duration(tc.MinDurationS) * time.Second,
+		MaxDuration: time.Duration(tc.MaxDurationS) * time.Second,
+		Chunk:       time.Duration(tc.ChunkS) * time.Second,
+		Settle:      5 * time.Second,
+		Retries:     5,
+	})
+	if tc.Mode == "auto" {
+		writer.SetOnFinal(w.NoteFinal)
+	}
+	slog.Info("transcriber enabled", "mode", tc.Mode, "url", tc.URL, "model", tc.Model, "language", tc.Language)
+	return w
 }
 
 // alarmCheckEvery is how often the alarm rules are evaluated.

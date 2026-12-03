@@ -403,3 +403,35 @@ func TestPropertySetGet(t *testing.T) {
 		t.Errorf("x = %q", v)
 	}
 }
+
+func TestOnFinalGetsStoredStreamID(t *testing.T) {
+	w := newTestWriter(t)
+	var got []int64
+	w.SetOnFinal(func(id int64) { got = append(got, id) })
+	w.AddInterval(model.StreamReport{StreamID: sid("lnk-1", 1), EndMs: 1000})
+	w.AddFinal(model.StreamReport{StreamID: sid("lnk-1", 1), EndMs: 2000, FullReport: true})
+	want, _ := w.OpenStream(sid("lnk-1", 1))
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("onFinal got %v, want [%d]", got, want)
+	}
+	// a final the SIP store filter drops is not reported
+	w.SetStoreSipFilter([]string{"vip"})
+	w.AddFinal(model.StreamReport{StreamID: sid("lnk-2", 2), EndMs: 2000, SipPeerA: "sip:other@x"})
+	if len(got) != 1 {
+		t.Errorf("purged stream reported: %v", got)
+	}
+}
+
+func TestTranscriptDeletedWithStream(t *testing.T) {
+	w := newTestWriter(t)
+	id, _ := w.OpenStream(sid("lnk-1", 1))
+	if _, err := w.conn.Exec("INSERT INTO rtpmon_transcripts (stream_id, created_ts, status, text) VALUES (?, 1, 'done', 'hello')", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteStreamsByIDs(w.conn, []int64{id}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, w, "rtpmon_transcripts"); n != 0 {
+		t.Errorf("transcripts left: %d", n)
+	}
+}

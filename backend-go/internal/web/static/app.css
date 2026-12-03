@@ -250,3 +250,11 @@ audio.row-audio { height: 28px; width: 220px; vertical-align: middle; }
 
 /* a provisional synthetic speech score: not yet resting on enough speech */
 .chip.provisional { font-style: italic; opacity: 0.75; }
+
+/* ---- transcripts (stream and SIP call pages) ---- */
+.transcript { display: flex; flex-direction: column; gap: 4px; max-height: 480px; overflow-y: auto; margin: 8px 0; }
+.tr-line { display: flex; align-items: baseline; gap: 8px; }
+.tr-time { min-width: 3.5em; text-align: right; font-size: 12px; }
+.tr-text { flex: 1; }
+.transcript-parties { display: flex; flex-wrap: wrap; gap: 12px; }
+.transcript-meta { font-size: 12px; }

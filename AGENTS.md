@@ -25,6 +25,8 @@ database, and serves a REST API plus an embedded web dashboard:
   binary), `build_bundle.py` (self-contained bundle), `install_bundle.sh` +
   `run_test.sh` (bash, run on the target/inside the bundle), plus
   `vq-monitor-db-go.service` and `vq-monitor-db-go.cfg.sample`.
+  `parakeet_server.py` is an optional OpenAI-compatible Parakeet (NeMo)
+  speech-to-text server for the `transcriber:` block.
   `nginx-beta.conf` is the reverse-proxy config. `README.md` covers install
   paths and the config reference.
 
@@ -190,6 +192,18 @@ construction (the writer lives on the bus goroutine).
   are the notifiers. `api` reaches it only through `Deps.Alarms` (no import),
   for `/alarms` and the dashboard's Alarms page. Never expose a rule's command
   or webhook URL there.
+- `internal/transcribe/` — optional speech-to-text (`transcriber:` block, off
+  by default; docs/vq_db_api.md "Transcripts"). vq-db runs no model: `Client`
+  posts 16 kHz mono WAV to an OpenAI-compatible `/v1/audio/transcriptions`
+  (NVIDIA Parakeet NIM, or `scripts/parakeet_server.py`). `Worker` is a queue fed
+  by `Writer.SetOnFinal` (mode auto; called on the bus goroutine, never blocks)
+  and by the dashboard's `POST /ui/transcribe`; one request at a time, long audio
+  split at quiet moments (`splitPoints`). It writes only `rtpmon_transcripts`
+  (one row per stream, deleted with the stream by `deleteStreamsByIDs`) through
+  its own statements, like the alarm store — not through `db.Writer`. `api`
+  reaches it only through `Deps.Transcriber`; reads are in `api/transcript.go`
+  (`GET /transcript`, `transcripts` in `/sip_call`), the cards in
+  `web/transcript.go` + the `transcript` block of `layout.html`.
 - `internal/worker/` — background workers assembled in `main.go`: `CleanupWorker`
   (record/audio lifetime retention, then file compaction), `TrackSyncWorker` (re-applies persisted
   track patterns if vq-core restarts: at once, when the uptime in vq-core's
@@ -199,7 +213,7 @@ construction (the writer lives on the bus goroutine).
 
 Config is the shared `vq-monitor.cfg` YAML (same file vq-core reads); only the
 `logging`, `server.instance`, `server.zeromq-*`, `server.track-resync-interval`,
-`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `dashboard`, and `database`
+`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `dashboard`, and `database`
 blocks are used (`internal/config/config.go`). Defaults: PUB bus 9125, control
 9127, dashboard 9126 (the Go bundle sample uses 9146 to coexist with earlier
 builds). The `dashboard` block also carries quality tuning: `good-mos-threshold`

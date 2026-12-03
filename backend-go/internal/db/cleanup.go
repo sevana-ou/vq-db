@@ -24,7 +24,7 @@ type execer interface {
 }
 
 // deleteStreamsByIDs deletes streams (the rtpmon_streams parent plus their
-// interval/statistics/audio children) by id, chunked to stay under SQLite's
+// interval/statistics/audio/transcript children) by id, chunked to stay under SQLite's
 // bound-parameter limit.
 func deleteStreamsByIDs(ex execer, ids []int64) error {
 	const chunkSize = 500
@@ -39,7 +39,7 @@ func deleteStreamsByIDs(ex execer, ids []int64) error {
 		for i, id := range chunk {
 			args[i] = id
 		}
-		for _, table := range []string{"rtpmon_intervals", "rtpmon_statistics", "rtpmon_audio", "rtpmon_streams"} {
+		for _, table := range []string{"rtpmon_intervals", "rtpmon_statistics", "rtpmon_audio", "rtpmon_transcripts", "rtpmon_streams"} {
 			if _, err := ex.Exec(fmt.Sprintf("DELETE FROM %s WHERE stream_id IN (%s)", table, placeholders), args...); err != nil {
 				return err
 			}

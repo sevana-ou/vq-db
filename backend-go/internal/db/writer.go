@@ -34,6 +34,9 @@ type Writer struct {
 	// Wall-clock ms of the last stored turn-taking result per call still
 	// running: vq-core sends up to one a second, one in turnTakingEveryMs is kept.
 	turnTakingAt map[string]int64
+	// onFinal, when set, is told the db id of each stream whose final report
+	// was stored (the transcriber). Runs on the writer goroutine: must not block.
+	onFinal func(streamID int64)
 }
 
 // A running call's turn-taking result is stored at most this often; the final
@@ -72,6 +75,10 @@ func (w *Writer) SetStoreSipFilter(patterns []string) {
 	}
 	w.storeSipFilter = out
 }
+
+// SetOnFinal registers fn to be called with the db stream id after each stored
+// final report. Set it before the bus starts; fn must return at once.
+func (w *Writer) SetOnFinal(fn func(streamID int64)) { w.onFinal = fn }
 
 func (w *Writer) sipFilterActive() bool { return len(w.storeSipFilter) > 0 }
 
@@ -174,6 +181,11 @@ func (w *Writer) AddFinal(report model.StreamReport) error {
 	}
 	if err := w.maybeUpdateSip(report); err != nil {
 		return err
+	}
+	if w.onFinal != nil {
+		if id, ok := w.streamMap[report.StreamID]; ok {
+			w.onFinal(id)
+		}
 	}
 	if w.recordsLimit > 0 {
 		return w.TrimToLastNCalls(w.recordsLimit)

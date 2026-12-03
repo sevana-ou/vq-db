@@ -112,6 +112,38 @@ func toRate(pcm []int16, from, to int) []int16 {
 	return out
 }
 
+// StreamPCM lays one stream's chunks on its timeline, as the call recording
+// does, and converts the audio to rate: the mono samples and the capture time
+// (ms) they start at. False when the chunks hold no usable audio.
+func StreamPCM(chunks []AudioChunk, rate int) ([]int16, int64, bool) {
+	t, ok := trackOf(chunks)
+	if !ok {
+		return nil, 0, false
+	}
+	return toRate(t.pcm, t.rate, rate), t.startMs, true
+}
+
+// EncodeWav wraps mono 16-bit samples in a canonical WAV header.
+func EncodeWav(pcm []int16, rate int) []byte {
+	out := make([]byte, 0, wavHeaderSize+len(pcm)*2)
+	out = append(out, "RIFF"...)
+	out = appendU32(out, uint32(36+len(pcm)*2))
+	out = append(out, "WAVEfmt "...)
+	out = appendU32(out, 16)
+	out = appendU16(out, 1)
+	out = appendU16(out, 1)
+	out = appendU32(out, uint32(rate))
+	out = appendU32(out, uint32(rate*2))
+	out = appendU16(out, 2)
+	out = appendU16(out, 16)
+	out = append(out, "data"...)
+	out = appendU32(out, uint32(len(pcm)*2))
+	for _, v := range pcm {
+		out = appendU16(out, uint16(v))
+	}
+	return out
+}
+
 // MixCallAudio mixes the streams of a call into one WAV. Mono: every stream
 // summed. Stereo: the first stream (the earliest to start) on the left, the
 // second on the right, any further ones alternating. Returns nil when no

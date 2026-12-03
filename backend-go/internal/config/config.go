@@ -81,6 +81,10 @@ type Config struct {
 	// Alarms: the top-level `alarm:` list (see AlarmConfig).
 	Alarms []AlarmConfig
 
+	// Transcriber: the optional speech-to-text of stored audio (the top-level
+	// `transcriber:` block). Off by default.
+	Transcriber TranscriberConfig
+
 	// Logging
 	LogLevel   string
 	LogFile    string
@@ -110,7 +114,42 @@ func defaults() Config {
 		SilenceRatioThreshold: 0.8,
 		SevanaMos:             "auto",
 		LogLevel:              "info",
+		Transcriber: TranscriberConfig{
+			Mode:         "auto",
+			URL:          DefaultTranscriberURL,
+			TimeoutS:     300,
+			MinDurationS: 1,
+			MaxDurationS: 7200,
+			ChunkS:       300,
+		},
 	}
+}
+
+// DefaultTranscriberURL is where vq-db sends audio when transcriber.url is not
+// set: an OpenAI-compatible transcription endpoint on the same host (the
+// Parakeet NIM's port, and scripts/parakeet_server.py's default).
+const DefaultTranscriberURL = "http://127.0.0.1:9000/v1/audio/transcriptions"
+
+// TranscriberConfig is the `transcriber:` block: vq-db sends the decoded audio
+// of finished streams to an external speech-to-text service (an
+// OpenAI-compatible POST /v1/audio/transcriptions, e.g. NVIDIA Parakeet) and
+// stores the text. Nothing is sent unless Enabled.
+type TranscriberConfig struct {
+	Enabled bool
+	// Mode: "auto" transcribes every finished stream that has stored audio;
+	// "manual" only the streams asked for on the dashboard.
+	Mode     string
+	URL      string
+	Model    string // sent as the `model` form field; empty = not sent
+	Language string // sent as `language`; empty = the service's default
+	APIKey   string // sent as "Authorization: Bearer ..."; empty = none
+	TimeoutS int    // one request
+	// Streams with less audio are not sent (stored as skipped); longer ones
+	// are not sent either.
+	MinDurationS int
+	MaxDurationS int
+	// Audio longer than this is sent in pieces, cut at a quiet moment.
+	ChunkS int
 }
 
 var durationRe = regexp.MustCompile(`(?i)^\s*(\d+)\s*(ms|s|m|h|d)?\s*$`)
@@ -352,6 +391,7 @@ func parse(doc any) *Config {
 	cfg.StoreSipFilter = asStringSlice(nestedGet(doc, "database", "store-sip-filter"))
 	cfg.Compact = asBool(nestedGet(doc, "database", "compact"), true)
 	cfg.Alarms = parseAlarms(nestedGet(doc, "alarm"))
+	parseTranscriber(&cfg.Transcriber, nestedGet(doc, "transcriber"))
 
 	if v := nestedGet(doc, "logging", "level"); v != nil {
 		cfg.LogLevel = asString(v)
@@ -416,4 +456,39 @@ func parseAlarms(v any) []AlarmConfig {
 		out = append(out, a)
 	}
 	return out
+}
+
+// parseTranscriber reads the `transcriber:` block over the defaults. A bare
+// `transcriber: true` turns it on with the defaults.
+func parseTranscriber(t *TranscriberConfig, v any) {
+	if b, ok := v.(bool); ok {
+		t.Enabled = b
+		return
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	t.Enabled = asBool(m["enabled"], false)
+	switch strings.ToLower(strings.TrimSpace(asString(m["mode"]))) {
+	case "manual", "on-demand":
+		t.Mode = "manual"
+	}
+	if u := strings.TrimSpace(asString(m["url"])); u != "" {
+		t.URL = u
+	}
+	t.Model = strings.TrimSpace(asString(m["model"]))
+	t.Language = strings.TrimSpace(asString(m["language"]))
+	t.APIKey = asString(m["api-key"])
+	durations := []struct {
+		key string
+		dst *int
+	}{{"timeout", &t.TimeoutS}, {"min-duration", &t.MinDurationS}, {"max-duration", &t.MaxDurationS}, {"chunk", &t.ChunkS}}
+	for _, d := range durations {
+		if raw, ok := m[d.key]; ok && raw != nil {
+			if n := ParseDurationSeconds(raw); n > 0 {
+				*d.dst = n
+			}
+		}
+	}
 }

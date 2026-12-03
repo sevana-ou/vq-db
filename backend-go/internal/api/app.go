@@ -61,8 +61,10 @@ type Deps struct {
 	TrackStore            TrackSaver // may be nil
 	// Alarms returns the alarm rules' state and the latest `events` state
 	// changes (internal/alarm, wired in main). May be nil.
-	Alarms    func(events int) AlarmView
-	StaticDir string
+	Alarms func(events int) AlarmView
+	// Transcriber queues streams for speech-to-text; nil when disabled.
+	Transcriber Transcriber
+	StaticDir   string
 	// UI is the embedded dashboard handler (internal/web). When set it owns
 	// /ui/... and the root redirect, and StaticDir is not served.
 	UI http.Handler
@@ -90,6 +92,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /sip_events", a.sipEvents)
 	mux.HandleFunc("GET /audio", a.audio)
 	mux.HandleFunc("GET /call_audio", a.callAudio)
+	mux.HandleFunc("GET /transcript", a.transcript)
 	mux.HandleFunc("GET /streamhistory", a.streamHistory)
 	mux.HandleFunc("GET /report", a.report)
 	mux.HandleFunc("GET /stats", a.stats)
@@ -339,6 +342,16 @@ func (a *App) sipCall(w http.ResponseWriter, r *http.Request) {
 	}
 	t, ok := turns[callID]
 	body["turn_taking"] = TurnTakingToJSON(t, ok)
+	transcripts, err := GetCallTranscripts(a.deps.DB, callID)
+	if err != nil {
+		httpError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	list := make([]map[string]any, 0, len(transcripts))
+	for _, tr := range transcripts {
+		list = append(list, TranscriptToJSON(tr))
+	}
+	body["transcripts"] = list
 	writeJSON(w, http.StatusOK, body)
 }
 
