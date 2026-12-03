@@ -53,6 +53,10 @@ type Config struct {
 	// "auto" (default: hide them when vq-core reports a build without PVQA),
 	// "on" or "off".
 	SevanaMos string
+	// AdminPassword (dashboard.admin-password) guards the dashboard's admin
+	// part (the Transcriber settings): a `vq-db --hash-password` hash, or the
+	// password in clear text. Empty: that part is read-only.
+	AdminPassword string
 	// PvqaConfig is vq-core's pvqa.config: the pvqa.cfg whose detector
 	// IntThresh values decide when a detector counts as triggered for an
 	// interval (LoadDetectorThresholds). Empty keeps the legacy counting rule.
@@ -386,6 +390,7 @@ func parse(doc any) *Config {
 	cfg.GoodMosThreshold = asFloat(nestedGet(doc, "dashboard", "good-mos-threshold"), 3.6)
 	cfg.SilenceRatioThreshold = asFloat(nestedGet(doc, "dashboard", "silence-ratio-threshold"), 0.8)
 	cfg.SevanaMos = sevanaMosMode(nestedGet(doc, "dashboard", "sevana-mos"))
+	cfg.AdminPassword = asString(nestedGet(doc, "dashboard", "admin-password"))
 	cfg.PvqaConfig = asString(nestedGet(doc, "pvqa", "config"))
 
 	cfg.DBEngine = asString(nestedGet(doc, "database", "engine"))

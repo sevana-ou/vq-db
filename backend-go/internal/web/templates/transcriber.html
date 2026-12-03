@@ -44,11 +44,11 @@
   </div>
 
   <p class="muted">{{if $s.FromUI}}These settings were saved on this page and replace the config file's <span class="mono">transcriber:</span> block (stored in the database, the API key included).{{else}}These are the config file's <span class="mono">transcriber:</span> settings.{{end}}
-    {{if not .Editable}}They are locked there (<span class="mono">transcriber.ui-settings: false</span>).{{end}}</p>
+    {{if .NoPassword}}To change them here, set an admin password (<span class="mono">dashboard.admin-password</span>, see <span class="mono">vq-db --hash-password</span>).
+    {{else if not .Editable}}They are locked there (<span class="mono">transcriber.ui-settings: false</span>).{{end}}</p>
   <p class="muted">Suggestions: {{range $i, $p := .Presets}}{{if $i}}; {{end}}<b>{{$p.Name}}</b> <span class="mono">{{$p.URL}}</span>, model {{$p.Model}}{{end}}.
     With OpenAI, <span class="mono">whisper-1</span> gives timed lines; the gpt-4o models return the text of each piece of up to 5 minutes as one line.</p>
-  <p class="muted">⚠ Anyone who can open this dashboard can change where call audio is sent. Put the dashboard behind authentication,
-    or lock this page with <span class="mono">transcriber.ui-settings: false</span>. Audio sent to an external provider leaves your network.</p>
+  <p class="muted">Audio sent to an external provider leaves your network.</p>
   {{end}}
 </div>
 {{end}}

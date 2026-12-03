@@ -27,6 +27,7 @@ type pageData struct {
 	Title   string
 	Version string
 	Sevana  bool // show Sevana MOS figures (App.showSevana)
+	Admin   bool // logged in to the admin part
 	Data    any
 }
 
@@ -40,7 +41,7 @@ var templates = func() map[string]*template.Template {
 		"summary.html", "core.html", "streams.html", "stream_detail.html",
 		"sip_calls.html", "sip_call_detail.html", "chunk_detail.html",
 		"track.html",
-		"alarms.html", "transcriber.html",
+		"alarms.html", "transcriber.html", "login.html",
 	}
 	out := make(map[string]*template.Template, len(pages))
 	for _, p := range pages {
@@ -61,6 +62,7 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, page string, data p
 	}
 	data.Version = a.deps.Version
 	data.Sevana = a.showSevana()
+	data.Admin = a.auth.isAdmin(r)
 
 	tpl := templates[page]
 	block := "layout.html"

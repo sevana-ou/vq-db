@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sevana-ou/vq-db/internal/api"
 	"github.com/sevana-ou/vq-db/internal/db"
@@ -148,7 +149,12 @@ func TestTranscribeButtonQueuesAndPolls(t *testing.T) {
 	}
 }
 
-func postFrom(t *testing.T, app *App, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
+func getWith(t *testing.T, app *App, path string, hdr map[string]string) (int, string) {
+	t.Helper()
+	return get(t, app, path, hdr)
+}
+
+func postWith(t *testing.T, app *App, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
@@ -165,6 +171,18 @@ func TestTranscriberSettingsPage(t *testing.T) {
 	fake := &fakeTranscriber{queued: map[int64]bool{}, settings: api.TranscriberSettings{Enabled: true, Mode: "auto",
 		URL: "http://127.0.0.1:9000/v1/audio/transcriptions"}}
 	app.deps.Transcriber = fake
+	app.auth = newAdminAuth(app.deps.DB, "pw")
+	cookie := adminCookie + "=" + app.auth.sign(time.Now().Add(time.Hour).Unix())
+	get := func(t *testing.T, app *App, path string, _ map[string]string) (int, string) {
+		return getWith(t, app, path, map[string]string{"Cookie": cookie})
+	}
+	postFrom := func(t *testing.T, app *App, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
+		h := map[string]string{"Cookie": cookie}
+		for k, v := range hdr {
+			h[k] = v
+		}
+		return postWith(t, app, path, form, h)
+	}
 	code, body := get(t, app, "/ui/transcriber", nil)
 	if code != 200 || !strings.Contains(body, `value="http://127.0.0.1:9000/v1/audio/transcriptions"`) ||
 		!strings.Contains(body, "https://api.openai.com/v1/audio/transcriptions") || !strings.Contains(body, `href="/ui/transcriber" class="active"`) {

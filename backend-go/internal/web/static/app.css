@@ -262,3 +262,5 @@ audio.row-audio { height: 28px; width: 220px; vertical-align: middle; }
 .settings-form label { display: flex; flex-direction: column; gap: 4px; }
 .settings-form label.check { flex-direction: row; align-items: center; gap: 8px; }
 .settings-form input[type=text], .settings-form input[type=url], .settings-form input[type=password], .settings-form select { width: 100%; }
+.login-card { max-width: 420px; }
+.sidebar-foot form.logout { display: inline; }

@@ -62,6 +62,9 @@ type Deps struct {
 	// Alarms returns the alarm rules' state and the latest `events` state
 	// changes (internal/alarm, wired in main). May be nil.
 	Alarms func(events int) AlarmView
+	// AdminPassword guards the dashboard's admin part (dashboard.admin-password:
+	// clear text or a `vq-db --hash-password` hash); empty = read-only.
+	AdminPassword string
 	// Transcriber queues streams for speech-to-text and holds its settings.
 	Transcriber Transcriber
 	StaticDir   string

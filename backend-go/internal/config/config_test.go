@@ -352,6 +352,9 @@ func TestTranscriberParsed(t *testing.T) {
 		tr.TimeoutS != 120 || tr.MinDurationS != 3 || tr.MaxDurationS != 3600 || tr.ChunkS != 120 || tr.UISettings {
 		t.Fatalf("parsed = %+v", tr)
 	}
+	if p := parse(map[string]any{"dashboard": map[string]any{"admin-password": "pbkdf2-sha256$1$aa$bb"}}).AdminPassword; p != "pbkdf2-sha256$1$aa$bb" {
+		t.Errorf("admin-password = %q", p)
+	}
 	if !parse(map[string]any{"transcriber": true}).Transcriber.Enabled {
 		t.Error("transcriber: true should enable it")
 	}

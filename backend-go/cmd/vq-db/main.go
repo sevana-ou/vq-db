@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"flag"
@@ -20,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -78,7 +80,12 @@ func run() int {
 	cfgPath := flag.String("config", "", "path to vq-monitor.cfg (YAML)")
 	host := flag.String("host", "", "override dashboard.host from config (default 0.0.0.0)")
 	logLevel := flag.String("log-level", "", "override logging.level from config")
+	hashPassword := flag.Bool("hash-password", false, "read a password from stdin and print its hash for dashboard.admin-password")
 	flag.Parse()
+
+	if *hashPassword {
+		return printPasswordHash()
+	}
 
 	if *cfgPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --config is required")
@@ -184,6 +191,7 @@ func run() int {
 		SilenceRatioThreshold: cfg.SilenceRatioThreshold,
 		MaxStreams:            cfg.MaxStreams,
 		SevanaMos:             cfg.SevanaMos,
+		AdminPassword:         cfg.AdminPassword,
 		Version:               version,
 		Registry:              registry,
 		Snapshot:              snapshot,
@@ -272,6 +280,26 @@ func run() int {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdownCtx)
+	return 0
+}
+
+// printPasswordHash reads one line (the password) from stdin and prints the
+// value for dashboard.admin-password.
+func printPasswordHash() int {
+	fmt.Fprint(os.Stderr, "Admin password: ")
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	password := strings.TrimRight(line, "\r\n")
+	if (err != nil && password == "") || password == "" {
+		fmt.Fprintln(os.Stderr, "\nerror: no password given")
+		return 2
+	}
+	hash, err := web.HashPassword(password)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(os.Stderr)
+	fmt.Println(hash)
 	return 0
 }
 

@@ -46,6 +46,12 @@ dashboard:
     # build without PVQA (network analysis only); "on" / "off" force it. The
     # JSON API always returns every field.
     sevana-mos:         auto
+    # Password of the dashboard's admin part (the Transcriber settings page).
+    # Empty: that page is read-only. Put the hash printed by
+    #   /opt/vq-monitor-db-go/bin/vq-db --hash-password
+    # here (the clear-text password works too). A login lasts the browser
+    # session, or 30 days with "Remember me"; changing it logs everyone out.
+    admin-password:     ''
 
 # The pvqa.cfg vq-core analyses with (the same key vq-core reads). vq-db takes
 # each detector's IntThresh from it to decide when the detector counts as

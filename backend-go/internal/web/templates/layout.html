@@ -37,10 +37,11 @@
       <a href="{{.Base}}/ui/sip-calls" class="{{if eq .Nav "sip-calls"}}active{{end}}">SIP calls</a>
       <a href="{{.Base}}/ui/track" class="{{if eq .Nav "track"}}active{{end}}">Track list</a>
       <a href="{{.Base}}/ui/alarms" class="{{if eq .Nav "alarms"}}active{{end}}">Alarms</a>
-      <a href="{{.Base}}/ui/transcriber" class="{{if eq .Nav "transcriber"}}active{{end}}">Transcriber</a>
+      <a href="{{.Base}}/ui/transcriber" class="{{if eq .Nav "transcriber"}}active{{end}}" title="Admin">Transcriber{{if not .Admin}} 🔒{{end}}</a>
     </nav>
     <div class="sidebar-foot">
       <button type="button" id="theme-toggle" title="Toggle theme">◐</button>
+      {{if .Admin}}<form method="post" action="{{.Base}}/ui/logout" class="logout"><button type="submit" class="small-btn" title="Leave the admin part">Log out</button></form>{{end}}
       <span class="version">v{{.Version}}</span>
     </div>
   </aside>

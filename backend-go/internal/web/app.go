@@ -18,11 +18,12 @@ import (
 // App renders the embedded dashboard.
 type App struct {
 	deps api.Deps
+	auth *adminAuth
 }
 
 // NewApp constructs the dashboard UI over the same dependencies as the API.
 func NewApp(deps api.Deps) *App {
-	return &App{deps: deps}
+	return &App{deps: deps, auth: newAdminAuth(deps.DB, deps.AdminPassword)}
 }
 
 // Handler returns the /ui/... handler (patterns are absolute, mount on the
@@ -43,10 +44,14 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /ui/track/remove", a.trackRemove)
 	mux.HandleFunc("POST /ui/track/clear", a.trackClear)
 	mux.HandleFunc("POST /ui/transcribe", a.transcribe)
-	mux.HandleFunc("GET /ui/transcriber", a.transcriberPage)
-	mux.HandleFunc("POST /ui/transcriber/save", a.transcriberSave)
-	mux.HandleFunc("POST /ui/transcriber/reset", a.transcriberReset)
-	mux.HandleFunc("POST /ui/transcriber/test", a.transcriberTest)
+	// admin part: dashboard.admin-password
+	mux.HandleFunc("GET /ui/login", a.loginPage)
+	mux.HandleFunc("POST /ui/login", a.login)
+	mux.HandleFunc("POST /ui/logout", a.logout)
+	mux.HandleFunc("GET /ui/transcriber", a.requireAdmin(a.transcriberPage))
+	mux.HandleFunc("POST /ui/transcriber/save", a.requireAdmin(a.transcriberSave))
+	mux.HandleFunc("POST /ui/transcriber/reset", a.requireAdmin(a.transcriberReset))
+	mux.HandleFunc("POST /ui/transcriber/test", a.requireAdmin(a.transcriberTest))
 	mux.Handle("GET /ui/static/", http.StripPrefix("/ui", staticHandler()))
 	return mux
 }

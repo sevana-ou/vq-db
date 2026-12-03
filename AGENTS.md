@@ -201,7 +201,12 @@ construction (the writer lives on the bus goroutine).
   (`api.TranscriberSettings`: enabled, mode, url, model, language, api-key) come
   from the config file unless saved on the dashboard's Transcriber page
   (`web/transcriber.go`, stored as `rtpmon_property` `transcriber.settings`,
-  `transcriber.ui-settings: false` locks them). That page never renders the API
+  `transcriber.ui-settings: false` locks them). The page is the dashboard's
+  **admin part**: `web/auth.go` guards it with `dashboard.admin-password`
+  (`vq-db --hash-password` → PBKDF2 hash, or clear text; empty = read-only),
+  `/ui/login` sets an HMAC-signed expiry cookie (session, or 30 days with
+  "Remember me"; key = DB secret `dashboard.session-secret` + password), wrap
+  new admin routes in `requireAdmin`. That page never renders the API
   key, drops it when the URL's host changes without a new key, and refuses
   cross-site POSTs. The queue is fed by `Writer.SetOnFinal` (only enabled + auto;
   called on the bus goroutine, never blocks) and by `POST /ui/transcribe`; one request at a time, long audio
@@ -220,7 +225,7 @@ construction (the writer lives on the bus goroutine).
 
 Config is the shared `vq-monitor.cfg` YAML (same file vq-core reads); only the
 `logging`, `server.instance`, `server.zeromq-*`, `server.track-resync-interval`,
-`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `dashboard`, and `database`
+`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `dashboard` (incl. `admin-password`), and `database`
 blocks are used (`internal/config/config.go`). Defaults: PUB bus 9125, control
 9127, dashboard 9126 (the Go bundle sample uses 9146 to coexist with earlier
 builds). The `dashboard` block also carries quality tuning: `good-mos-threshold`
@@ -268,7 +273,7 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
   `/ui/{$}` redirect), `core`, `streams`, `stream/{id}`, `sip-calls`,
   `sip-call/{id}`, `chunk/{id}/{ts}`, `track`, `alarms`, `transcriber`, plus
   `POST track/add`, `track/remove`, `track/clear`, `transcribe`,
-  `transcriber/save`, `transcriber/reset`, `transcriber/test`. `/` and `/{$}` redirect to `/ui/summary`; the
+  `transcriber/save`, `transcriber/reset`, `transcriber/test`, `login`, `logout`. `/` and `/{$}` redirect to `/ui/summary`; the
   API mux also maps legacy `/#/route` hash links client-side.
 - **htmx drives interactivity:** pagination, sorting, filtering, and the ~10 s
   auto-refresh are `hx-get` swaps, not a client framework. The two stream cards

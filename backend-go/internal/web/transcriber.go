@@ -45,7 +45,10 @@ func (a *App) transcriberPage(w http.ResponseWriter, r *http.Request) {
 	if t := a.deps.Transcriber; t != nil {
 		s := t.Settings()
 		data["Available"] = true
-		data["Editable"] = t.UIEditable()
+		// editing needs the admin password configured (requireAdmin then
+		// made sure this is an admin) and ui-settings on
+		data["Editable"] = t.UIEditable() && a.auth.configured()
+		data["NoPassword"] = !a.auth.configured()
 		data["S"] = s
 		data["KeyHint"] = keyHint(s.APIKey)
 	}
@@ -95,7 +98,7 @@ func hostOf(raw string) string {
 
 func (a *App) transcriberSave(w http.ResponseWriter, r *http.Request) {
 	t := a.deps.Transcriber
-	if t == nil || !sameSite(r) {
+	if t == nil || !sameSite(r) || !a.auth.configured() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -128,7 +131,7 @@ func (a *App) transcriberSave(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) transcriberReset(w http.ResponseWriter, r *http.Request) {
 	t := a.deps.Transcriber
-	if t == nil || !sameSite(r) {
+	if t == nil || !sameSite(r) || !a.auth.configured() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

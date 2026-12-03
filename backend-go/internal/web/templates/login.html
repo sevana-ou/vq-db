@@ -1,0 +1,21 @@
+{{define "content"}}
+{{$base := .Base}}
+{{with .Data}}
+<div class="card login-card">
+  <h2>🔒 Admin login</h2>
+  {{if not .Configured}}
+  <p class="muted">No admin password is configured. Set <span class="mono">dashboard.admin-password</span> in the config file
+    (a hash from <span class="mono">vq-db --hash-password</span>, or the password itself) and restart vq-db.</p>
+  {{else}}
+  {{if .LoggedIn}}<p><span class="chip positive">You are logged in</span> <a href="{{$base}}{{.Next}}">Continue →</a></p>{{end}}
+  {{if .Error}}<div class="error-banner">{{.Error}}</div>{{end}}
+  <form method="post" action="{{$base}}/ui/login" class="settings-form">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <label class="check"><input type="checkbox" name="remember"> Remember me for 30 days</label>
+    <div class="toolbar"><button type="submit" class="primary">Log in</button></div>
+  </form>
+  {{end}}
+</div>
+{{end}}
+{{end}}
