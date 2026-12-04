@@ -89,6 +89,12 @@ type Config struct {
 	// `transcriber:` block). Off by default.
 	Transcriber TranscriberConfig
 
+	// Webhooks: the top-level `webhooks:` block (see WebhooksConfig).
+	Webhooks WebhooksConfig
+	// PublicURL (dashboard.public-url) is the dashboard's address as webhook
+	// receivers reach it; payloads then link to the stream and call pages.
+	PublicURL string
+
 	// Logging
 	LogLevel   string
 	LogFile    string
@@ -126,7 +132,33 @@ func defaults() Config {
 			ChunkS:       300,
 			UISettings:   true,
 		},
+		Webhooks: WebhooksConfig{UISettings: true},
 	}
+}
+
+// WebhooksConfig is the `webhooks:` block: HTTP endpoints vq-db POSTs call and
+// stream events to (internal/webhook). The admin panel's Webhooks page may
+// replace the list (see UISettings).
+type WebhooksConfig struct {
+	Subscriptions []WebhookConfig
+	// UISettings (webhooks.ui-settings, default true) lets the admin panel
+	// change the list; what it saves replaces the config file's until reset.
+	UISettings bool
+	QueueSize  int // events queued per subscription; 0 = the default (2000)
+	TimeoutS   int // one request; 0 = the default (10 s)
+}
+
+// WebhookConfig is one entry of webhooks.subscriptions, as written; the
+// webhook package validates it.
+type WebhookConfig struct {
+	Name           string
+	URL            string
+	Enabled        bool // default true
+	Events         []string
+	Filter         []string // empty = every call
+	Secret         string
+	Authorization  string
+	MinScoreChange float64
 }
 
 // DefaultTranscriberURL is where vq-db sends audio when transcriber.url is not
@@ -401,6 +433,8 @@ func parse(doc any) *Config {
 	cfg.Compact = asBool(nestedGet(doc, "database", "compact"), true)
 	cfg.Alarms = parseAlarms(nestedGet(doc, "alarm"))
 	parseTranscriber(&cfg.Transcriber, nestedGet(doc, "transcriber"))
+	parseWebhooks(&cfg.Webhooks, nestedGet(doc, "webhooks"))
+	cfg.PublicURL = strings.TrimSpace(asString(nestedGet(doc, "dashboard", "public-url")))
 
 	if v := nestedGet(doc, "logging", "level"); v != nil {
 		cfg.LogLevel = asString(v)
@@ -465,6 +499,40 @@ func parseAlarms(v any) []AlarmConfig {
 		out = append(out, a)
 	}
 	return out
+}
+
+// parseWebhooks reads the `webhooks:` block: a map with `subscriptions:`, or
+// the list of subscriptions itself.
+func parseWebhooks(w *WebhooksConfig, v any) {
+	list := v
+	if m, ok := v.(map[string]any); ok {
+		w.UISettings = asBool(m["ui-settings"], true)
+		w.QueueSize = asInt(m["queue"], 0)
+		if raw, ok := m["timeout"]; ok && raw != nil {
+			w.TimeoutS = ParseDurationSeconds(raw)
+		}
+		list = m["subscriptions"]
+	}
+	items, ok := list.([]any)
+	if !ok {
+		return
+	}
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		w.Subscriptions = append(w.Subscriptions, WebhookConfig{
+			Name:           strings.TrimSpace(asString(m["name"])),
+			URL:            strings.TrimSpace(asString(m["url"])),
+			Enabled:        asBool(m["enabled"], true),
+			Events:         asStringSlice(m["events"]),
+			Filter:         asStringSlice(m["filter"]),
+			Secret:         asString(m["secret"]),
+			Authorization:  asString(m["authorization"]),
+			MinScoreChange: asFloat(m["min-score-change"], 0),
+		})
+	}
 }
 
 // parseTranscriber reads the `transcriber:` block over the defaults. A bare

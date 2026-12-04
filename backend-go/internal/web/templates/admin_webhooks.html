@@ -1,0 +1,70 @@
+{{define "content"}}
+{{$base := .Base}}
+{{template "admin-nav" .}}
+{{with .Data}}
+{{$ed := .Editable}}{{$d := .}}
+<div class="card">
+  <div class="card-head"><h2>Webhooks{{if .Hooks}} : {{len .Hooks}}{{end}}</h2><span class="spacer"></span>
+    {{if $ed}}<a class="btn primary" href="{{$base}}/ui/admin/webhooks/edit">＋ Add webhook</a>{{end}}</div>
+  <p class="muted small">vq-db POSTs a JSON event to each enabled webhook for the event types it chose (call start / end / failure,
+    call health, the human / voice-agent estimate, stream start / reports / quality / end, the synthetic speech score), for the calls its
+    filter selects. Every event carries the call's SIP From, To and Call-ID. Signed with the webhook's secret
+    (<span class="mono">X-VQ-Signature</span>); see the "Webhooks" section of the API reference.</p>
+
+  {{if .saved}}<p><span class="chip positive">Saved</span>{{if .key_dropped}} <span class="chip warning">The secret / Authorization header was removed: the URL points to another host. Enter it for that host.</span>{{end}}</p>{{end}}
+  {{if .deleted}}<p><span class="chip positive">Deleted</span></p>{{end}}
+  {{if .reset}}<p><span class="chip positive">The config file's webhooks apply again</span></p>{{end}}
+  {{if .error}}<div class="error-banner">Error: {{.error}}</div>{{end}}
+
+  {{if .Unavailable}}<p class="muted empty">Webhooks are not available in this process.</p>
+  {{else if .Hooks}}
+  <ul class="track-list webhook-list">
+    {{range .Hooks}}
+    <li class="webhook">
+      <div class="webhook-head">
+        <strong>{{.Name}}</strong>
+        {{if .Enabled}}<span class="chip positive">Enabled</span>{{else}}<span class="chip neutral">Disabled</span>{{end}}
+        {{if .SecretHint}}<span class="chip info" title="Requests are signed (X-VQ-Signature)">signed</span>{{end}}
+        {{if .AuthHint}}<span class="chip info" title="An Authorization header is sent">auth</span>{{end}}
+        <span class="spacer"></span>
+        <form method="post" action="{{$base}}/ui/admin/webhooks/test"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="small-btn" title="POST a ping event now">Test</button></form>
+        {{if $ed}}
+        <a class="btn small-btn" href="{{$base}}/ui/admin/webhooks/edit?id={{.ID}}" title="Edit">✎</a>
+        <form method="post" action="{{$base}}/ui/admin/webhooks/toggle"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="small-btn">{{if .Enabled}}Disable{{else}}Enable{{end}}</button></form>
+        <form method="post" action="{{$base}}/ui/admin/webhooks/delete" onsubmit="return confirm('Delete this webhook?')"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="small-btn" title="Delete">🗑</button></form>
+        {{end}}
+      </div>
+      <div class="mono small">{{.URL}}</div>
+      {{if eq $d.test_id .ID}}<div>{{if $d.test_err}}<div class="error-banner">Test failed{{if ne $d.test_status "0"}} (HTTP {{$d.test_status}}){{end}}: {{$d.test_err}}</div>{{else}}<span class="chip positive">Test delivered: HTTP {{$d.test_status}} in {{$d.test_ms}} ms</span>{{end}}</div>{{end}}
+      <div class="webhook-events">{{range .Events}}<span class="chip neutral mono">{{.}}</span> {{end}}</div>
+      <div class="muted small">Calls: {{if .AllCalls}}every call (also streams without SIP){{else}}{{range $i, $p := .Filter}}{{if $i}}, {{end}}<span class="mono">{{$p}}</span>{{end}}{{end}}
+        {{if .MinScoreChange}} · agent estimate sent when a score moves ≥ {{.MinScoreChange}}{{end}}</div>
+      {{if .HasStats}}{{$st := .Stats}}
+      <div class="small">Delivered {{$st.Delivered}} · failed {{$st.Failed}} · dropped {{$st.Dropped}} · retries {{$st.Retries}} · queued {{$st.Queued}}
+        {{if $st.LastOkMs}} · last OK {{sipTime $st.LastOkMs}}{{end}}
+        {{if $st.LastError}} · <span class="tone-danger" title="{{sipTime $st.LastFailMs}}">last error: {{$st.LastError}}</span>{{end}}</div>
+      {{if $st.Recent}}
+      <details class="small"><summary>Recent deliveries ({{len $st.Recent}})</summary>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Event</th><th class="num">Seq</th><th class="num">Attempt</th><th>Result</th><th class="num">ms</th></tr></thead>
+          <tbody>{{range $st.Recent}}<tr><td>{{sipTime .AtMs}}</td><td class="mono">{{.Type}}</td><td class="num">{{.Seq}}</td><td class="num">{{.Attempt}}</td>
+            <td>{{if .Error}}<span class="chip danger">{{.Error}}</span>{{else}}<span class="chip positive">{{.Status}}</span>{{end}}</td><td class="num">{{.DurationMs}}</td></tr>{{end}}</tbody>
+        </table></div>
+      </details>{{end}}
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted empty">No webhooks.{{if $ed}} Add one to have events POSTed to your service.{{end}}</p>
+  {{end}}
+
+  {{if not .Unavailable}}
+  <p class="muted small">{{if .FromUI}}This list was saved here and replaces the config file's <span class="mono">webhooks:</span> block (stored in the database, secrets included).{{else}}This is the config file's <span class="mono">webhooks:</span> list.{{end}}
+    {{if .NoPassword}}{{else if .Locked}}It is locked there (<span class="mono">webhooks.ui-settings: false</span>).{{end}}
+    Counters and the delivery log restart with vq-db; an event that cannot be delivered after 4 retries (1 s, 5 s, 30 s, 2 min) is dropped.</p>
+  {{if and $ed .FromUI}}<form method="post" action="{{$base}}/ui/admin/webhooks/reset" onsubmit="return confirm('Forget the webhooks saved here and use the config file\'s webhooks block?')"><button type="submit">Use the config file's webhooks</button></form>{{end}}
+  {{end}}
+</div>
+{{end}}
+{{end}}

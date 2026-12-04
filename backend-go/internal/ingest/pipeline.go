@@ -19,7 +19,20 @@ type Pipeline struct {
 	writer          *db.Writer
 	registry        *state.ActiveStreamRegistry // may be nil
 	onInstanceStats func(model.InstanceStatistics)
+	events          EventSink // may be nil
 }
+
+// EventSink is told every call and stream event after the writer had it, on
+// this (bus) goroutine; it must not block (internal/webhook.Service).
+type EventSink interface {
+	Observe(event any)
+	// ObserveGhost takes a final report made up for a stream whose end never
+	// came.
+	ObserveGhost(report model.StreamReport)
+}
+
+// SetEventSink registers the sink of the call and stream events.
+func (p *Pipeline) SetEventSink(s EventSink) { p.events = s }
 
 // NewPipeline constructs a Pipeline. registry and onInstanceStats may be nil.
 func NewPipeline(writer *db.Writer, registry *state.ActiveStreamRegistry, onInstanceStats func(model.InstanceStatistics)) *Pipeline {
@@ -40,6 +53,17 @@ func (p *Pipeline) OnBytes(data []byte) {
 
 // Dispatch routes a decoded domain event to its sinks.
 func (p *Pipeline) Dispatch(event any) {
+	p.store(event)
+	switch event.(type) {
+	case model.InstanceStatistics, model.StreamAudio:
+	default:
+		if p.events != nil {
+			p.events.Observe(event)
+		}
+	}
+}
+
+func (p *Pipeline) store(event any) {
 	switch e := event.(type) {
 	case model.MediaStreamId:
 		if _, err := p.writer.OpenStream(e); err != nil {
@@ -103,6 +127,9 @@ func (p *Pipeline) Dispatch(event any) {
 			for _, report := range finals {
 				if err := p.writer.AddFinal(report); err != nil {
 					slog.Error("add_final (ghost) failed", "err", err)
+				}
+				if p.events != nil {
+					p.events.ObserveGhost(report)
 				}
 			}
 			slog.Info("vq-core restart detected; finalized ghost streams", "count", len(finals))

@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/sevana-ou/vq-db/internal/sipfilter"
 )
 
-// The transcription filter: which calls are transcribed. It works like
+// The transcription filter: which calls are transcribed (internal/sipfilter,
+// shared with the webhook subscriptions). It works like
 // vq-core's track list (source/vq_core/vq_core_track_list.cpp), the filter
 // that decides which calls are decoded: patterns are trimmed and lower-cased,
 // and a call matches when a pattern is a substring of its caller AOR, callee
@@ -15,37 +18,19 @@ import (
 // One addition: the pattern "*" matches every call, with or without SIP.
 
 // AllCalls is the pattern that matches every call.
-const AllCalls = "*"
-
-// patternsProperty is the rtpmon_property row holding the filter.
-const patternsProperty = "transcriber.patterns"
+const AllCalls = sipfilter.AllCalls
 
 // NormalizePattern trims ASCII whitespace and lower-cases, as vq-core does.
-func NormalizePattern(p string) string {
-	return strings.ToLower(strings.Trim(p, " \t\n\v\f\r"))
-}
+func NormalizePattern(p string) string { return sipfilter.NormalizePattern(p) }
 
 // MatchPatterns reports whether a call matches one of the (normalized)
 // patterns.
 func MatchPatterns(patterns []string, caller, callee, callID string) bool {
-	for _, p := range patterns {
-		if p == AllCalls {
-			return true
-		}
-	}
-	for _, field := range []string{caller, callee, callID} {
-		if field == "" {
-			continue
-		}
-		hay := NormalizePattern(field)
-		for _, p := range patterns {
-			if strings.Contains(hay, p) {
-				return true
-			}
-		}
-	}
-	return false
+	return sipfilter.Match(patterns, caller, callee, callID)
 }
+
+// patternsProperty is the rtpmon_property row holding the filter.
+const patternsProperty = "transcriber.patterns"
 
 // Covered reports whether every call matching pattern p also matches the
 // track list: some track pattern is a substring of p. When not, the pattern

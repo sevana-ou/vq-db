@@ -1,6 +1,8 @@
 package config
 
 import (
+	"gopkg.in/yaml.v3"
+
 	"os"
 	"path/filepath"
 	"reflect"
@@ -357,5 +359,49 @@ func TestTranscriberParsed(t *testing.T) {
 	}
 	if !parse(map[string]any{"transcriber": true}).Transcriber.Enabled {
 		t.Error("transcriber: true should enable it")
+	}
+}
+
+func TestWebhooksParsed(t *testing.T) {
+	var doc any
+	if err := yaml.Unmarshal([]byte(`
+dashboard:
+  public-url: "https://vq.example.com/ "
+webhooks:
+  ui-settings: false
+  queue: 500
+  timeout: 5s
+  subscriptions:
+    - name: crm
+      url: https://crm.example.com/hooks/vq
+      events: [call.started, call.ended]
+      filter: ["sip:support@", 1001]
+      secret: s3cret
+      authorization: Bearer abc
+    - url: http://bot.local/agent
+      enabled: false
+      events: call.agent_detection
+      min-score-change: 0.05
+`), &doc); err != nil {
+		t.Fatal(err)
+	}
+	cfg := parse(doc)
+	w := cfg.Webhooks
+	if w.UISettings || w.QueueSize != 500 || w.TimeoutS != 5 || len(w.Subscriptions) != 2 || cfg.PublicURL != "https://vq.example.com/" {
+		t.Fatalf("parsed = %+v %q", w, cfg.PublicURL)
+	}
+	a, b := w.Subscriptions[0], w.Subscriptions[1]
+	if a.Name != "crm" || !a.Enabled || len(a.Events) != 2 || a.Filter[1] != "1001" || a.Secret != "s3cret" || a.Authorization != "Bearer abc" {
+		t.Errorf("first = %+v", a)
+	}
+	if b.Enabled || b.Events[0] != "call.agent_detection" || b.MinScoreChange != 0.05 {
+		t.Errorf("second = %+v", b)
+	}
+	if d := parse(map[string]any{}).Webhooks; !d.UISettings || d.Subscriptions != nil {
+		t.Errorf("defaults = %+v", d)
+	}
+	// a bare list is the subscriptions
+	if l := parse(map[string]any{"webhooks": []any{map[string]any{"url": "http://x/", "events": "call.ended"}}}).Webhooks; len(l.Subscriptions) != 1 || !l.UISettings {
+		t.Errorf("bare list = %+v", l)
 	}
 }

@@ -204,7 +204,8 @@ construction (the writer lives on the bus goroutine).
   `transcriber.ui-settings: false` locks them). **Which calls** is the
   transcription filter (`transcribe/filter.go`, `rtpmon_property`
   `transcriber.patterns`): vq-core's track-list rule (trim + lower-case,
-  substring of caller / callee / Call-ID; empty list = none) plus `*` = all.
+  substring of caller / callee / Call-ID; empty list = none) plus `*` = all,
+  implemented once in `internal/sipfilter` (shared with the webhooks).
   Keep it in step with `vq_core_track_list.cpp`. The panel never renders the API
   key and drops it when the URL's host changes without a new key. The queue is
   fed by `Writer.SetOnFinal` (enabled + filter match on the final report's SIP;
@@ -216,8 +217,31 @@ construction (the writer lives on the bus goroutine).
   reaches it only through `Deps.Transcriber`; reads are in `api/transcript.go`
   (`GET /transcript`, `transcripts` in `/sip_call`), the cards in
   `web/transcript.go` + the `transcript` block of `layout.html`.
+- `internal/webhook/` — call / stream event webhooks (docs/vq_db_api.md
+  "Webhooks"; separate from the alarm `webhook:`). `ingest.Pipeline` hands every
+  event to `Service.Observe` **after** the writer, on the bus goroutine (ghost
+  finals via `ObserveGhost`, from the pipeline's restart path and main's
+  `ghostFinalizer` for the idle sweep); it must never block there. `hub.go`
+  turns bus events into webhook events and keeps the per-call state: From / To
+  / User-Agents by Call-ID from `SipCallStart`/`SipCallFailed` (one read of
+  `rtpmon_sip_events` for a call that started before vq-db did), the deferred
+  `stream.started` (sent with the first report, once SIP is known), the last
+  turn-taking estimate per call (`call.agent_detection` on **every** change,
+  not only class changes; the writer's 5 s throttle does not apply), the
+  synthetic score and the MOS state per stream. Every payload carries `sip`
+  `{call_id, from, to}`. Each subscription (`api.WebhookSubscription`: URL,
+  chosen event types, `sipfilter` call filter, secret, Authorization,
+  min_score_change) has its own `runner` goroutine and bounded queue (full =
+  drop + count; retries hold back later events, then give up; `seq` shows
+  gaps); best effort, nothing persisted but the list. The list comes from the
+  config file's `webhooks:` block unless saved in the admin panel
+  (`web/webhooks.go`, `rtpmon_property` `webhooks.subscriptions`,
+  `webhooks.ui-settings: false` locks it); the panel never renders a secret or
+  Authorization value and drops them when the URL's host changes. `api`
+  reaches it only through `Deps.Webhooks`. Fires independently of
+  `store-sip-filter`.
 - **Admin panel** (`web/admin.go`, `/ui/admin/`): transcription service,
-  transcription filter, vq-core track list. `adminGate` guards every route
+  transcription filter, vq-core track list, webhooks. `adminGate` guards every route
   (except login): `dashboard.admin-password` (`vq-db --hash-password` →
   PBKDF2, or clear text; empty = read-only), session cookie from `web/auth.go`
   (HMAC-signed expiry; session or 30 days "Remember me"; key = DB secret
@@ -234,7 +258,7 @@ construction (the writer lives on the bus goroutine).
 
 Config is the shared `vq-monitor.cfg` YAML (same file vq-core reads); only the
 `logging`, `server.instance`, `server.zeromq-*`, `server.track-resync-interval`,
-`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `dashboard` (incl. `admin-password`), and `database`
+`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `webhooks`, `dashboard` (incl. `admin-password`, `public-url`), and `database`
 blocks are used (`internal/config/config.go`). Defaults: PUB bus 9125, control
 9127, dashboard 9126 (the Go bundle sample uses 9146 to coexist with earlier
 builds). The `dashboard` block also carries quality tuning: `good-mos-threshold`
@@ -281,9 +305,10 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
 - **Routes** (all under `/ui/`, `GET` unless noted): `summary` (landing, via
   `/ui/{$}` redirect), `core`, `streams`, `stream/{id}`, `sip-calls`,
   `sip-call/{id}`, `chunk/{id}/{ts}`, `alarms`, and the admin panel
-  `admin/` (`transcriber`, `filter`, `track`, `login`, with POSTs
-  `transcriber/save|reset|test`, `filter/add|remove|clear`,
-  `track/add|remove|clear`, `transcribe`, `login`, `logout`); `track`,
+  `admin/` (`transcriber`, `filter`, `track`, `webhooks`, `webhooks/edit`,
+  `login`, with POSTs `transcriber/save|reset|test`, `filter/add|remove|clear`,
+  `track/add|remove|clear`, `webhooks/save|delete|toggle|test|reset`,
+  `transcribe`, `login`, `logout`); `track`,
   `transcriber` and `login` redirect there. `/` and `/{$}` redirect to `/ui/summary`; the
   API mux also maps legacy `/#/route` hash links client-side.
 - **htmx drives interactivity:** pagination, sorting, filtering, and the ~10 s

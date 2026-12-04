@@ -60,6 +60,8 @@ internal/ingest/  event dispatcher (writer + registry + snapshot)
 internal/api/     read API handlers, serializers, CSV, WAV, /stats merge
 internal/web/     embedded dashboard: Go templates + htmx at /ui/ (go:embed)
 internal/transcribe/  optional speech-to-text of stored audio (external OpenAI-compatible service)
+internal/webhook/ call / stream event webhooks (admin panel subscriptions, signed JSON POSTs)
+internal/sipfilter/  the call filter shared by the transcription filter and the webhooks
 internal/worker/  track restore/resync, records/audio cleanup, ghost sweeper
 ```
 

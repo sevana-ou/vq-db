@@ -182,3 +182,36 @@ func TestZmqPubSubEndToEnd(t *testing.T) {
 		t.Errorf("streams=%d stats=%d", count(t, writer, "rtpmon_streams"), count(t, writer, "rtpmon_statistics"))
 	}
 }
+
+type sinkRecorder struct {
+	events []any
+	ghosts []model.StreamReport
+}
+
+func (s *sinkRecorder) Observe(e any)                     { s.events = append(s.events, e) }
+func (s *sinkRecorder) ObserveGhost(r model.StreamReport) { s.ghosts = append(s.ghosts, r) }
+
+func TestPipelineFeedsEventSink(t *testing.T) {
+	conn, _ := db.Open("sqlite3", "db=:memory:")
+	t.Cleanup(func() { conn.Close() })
+	writer := db.NewWriter(conn, "agent_1", "")
+	writer.Bootstrap()
+	reg := state.NewActiveStreamRegistry("agent_1", "First")
+	p := NewPipeline(writer, reg, nil)
+	sink := &sinkRecorder{}
+	p.SetEventSink(sink)
+
+	p.OnBytes(streamStartBytes(t, "lnk-1"))
+	p.OnBytes(intervalBytes(t, "lnk-1", 4.0))
+	p.OnBytes(instanceStatsBytes(t, 100)) // not an event for the sink
+	p.OnBytes(instanceStatsBytes(t, 3))   // vq-core restarted: the stream is a ghost
+	if len(sink.events) != 2 {
+		t.Fatalf("events: %d (%v)", len(sink.events), sink.events)
+	}
+	if _, ok := sink.events[0].(model.MediaStreamId); !ok {
+		t.Errorf("first event: %T", sink.events[0])
+	}
+	if len(sink.ghosts) != 1 || sink.ghosts[0].StreamID.LinkID != "lnk-1" {
+		t.Errorf("ghosts: %v", sink.ghosts)
+	}
+}

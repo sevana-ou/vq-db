@@ -9,7 +9,7 @@
 #
 # vq-db reads only the blocks below: logging, server.instance, server.zeromq-*,
 # server.track-resync-interval, server.ghost-stream-timeout, server.pidfile-db,
-# dashboard, database, pvqa.config, alarm, transcriber.
+# dashboard, database, pvqa.config, alarm, transcriber, webhooks.
 
 logging:
     level:    info                  # critical | error | warning | info | debug
@@ -53,6 +53,9 @@ dashboard:
     # here (the clear-text password works too). A login lasts the browser
     # session, or 30 days with "Remember me"; changing it logs everyone out.
     admin-password:     ''
+    # The dashboard's address as webhook receivers reach it (optional): webhook
+    # payloads then link to the stream and call pages.
+    #public-url:        https://vq.example.com
 
 # The pvqa.cfg vq-core analyses with (the same key vq-core reads). vq-db takes
 # each detector's IntThresh from it to decide when the detector counts as
@@ -137,3 +140,22 @@ database:
 #    max-duration: 2h
 #    chunk:        300s                 # longer audio is sent in pieces, cut at a quiet moment
 #    ui-settings:  true                 # false: the admin panel shows these settings read-only
+
+# Webhooks (docs/vq_db_api.md, "Webhooks"): vq-db POSTs JSON call and stream
+# events (call.started / failed / ended / updated / health / agent_detection,
+# stream.started / report / quality / synthetic_speech / ended) to each URL, for
+# the event types it lists and the calls its filter selects (like the track
+# list: part of From, To or Call-ID; "*" or empty = every call). Every event
+# carries the call's SIP From, To and Call-ID. Usually managed on the admin
+# panel's Webhooks page, whose list then replaces this one, unless ui-settings
+# is false.
+#webhooks:
+#    ui-settings:  true
+#    subscriptions:
+#        - name:          crm
+#          url:           https://crm.example.com/hooks/vq
+#          events:        [call.started, call.ended, call.agent_detection]
+#          filter:        ["sip:support@"]
+#          secret:        change-me        # signs each request (X-VQ-Signature)
+#          authorization: ''               # sent as the Authorization header
+#          min-score-change: 0             # call.agent_detection: 0 = on every change

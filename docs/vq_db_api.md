@@ -662,7 +662,7 @@ The dashboard shows a "Transcript" card on the stream page, and on the SIP call 
 
 ## Admin panel
 
-The dashboard's admin panel, `/ui/admin/`, holds what changes the monitoring: **Transcription service** (where audio is sent, see [Transcripts](#transcripts)), **Transcription filter** (which calls are transcribed) and vq-core's **Track list** (which calls are decoded). It is guarded by one password, `dashboard.admin-password`: the output of `vq-db --hash-password` (PBKDF2-SHA256), or the password in clear text. Without it the panel is read-only. A fresh `install.sh` sets a random password and leaves it in `etc/admin-password.txt`.
+The dashboard's admin panel, `/ui/admin/`, holds what changes the monitoring: **Transcription service** (where audio is sent, see [Transcripts](#transcripts)), **Transcription filter** (which calls are transcribed), vq-core's **Track list** (which calls are decoded) and the **[Webhooks](#webhooks)** (where call and stream events are POSTed). It is guarded by one password, `dashboard.admin-password`: the output of `vq-db --hash-password` (PBKDF2-SHA256), or the password in clear text. Without it the panel is read-only. A fresh `install.sh` sets a random password and leaves it in `etc/admin-password.txt`.
 
 - **Login** (`/ui/admin/login`) sets an HttpOnly, SameSite=Lax cookie, Secure over HTTPS (also behind a proxy sending `X-Forwarded-Proto: https`). It lasts the browser session (at most 12 hours), or 30 days with "Remember me for 30 days". The cookie carries only an expiry and an HMAC. Its key is a secret stored in `rtpmon_property` (`dashboard.session-secret`) combined with the password, so logins survive restarts and changing the password ends them all.
 - **Lockout:** five wrong passwords from one address lock that address out for 15 minutes.
@@ -711,6 +711,118 @@ The dashboard shows a `🤖 Agent 0.92` chip in the SIP calls list when a party 
 | `synthetic_provisional_score` | an early value of the same score, from about 10 s of speech, clearly less reliable; set only while `synthetic_score` is `null`, and only when vq-core's PVQA config asks for it (`ProvisionalSpeechS`) |
 
 stored in the `synthetic_score` / `synthetic_speech_s` / `synthetic_provisional` columns of `rtpmon_intervals` and `rtpmon_statistics`. The dashboard shows the score on the stream page and in the call page's stream table, as a `🤖` chip from 0.5; a provisional value is shown as `~0.31`, muted, never as a `🤖` chip.
+
+## Webhooks
+
+vq-db can POST call and stream events to HTTP endpoints, for systems that work with REST hooks rather than the ZeroMQ bus. Each **subscription** has a URL, the **event types** it wants (usually only a few), and a **call filter**. Subscriptions are managed on the admin panel's **Webhooks** page (`/ui/admin/webhooks`), or listed in the config file:
+
+```yaml
+dashboard:
+  public-url: https://vq.example.com      # optional: payloads then link to the stream / call pages
+webhooks:
+  ui-settings: true                       # false: the admin panel shows this list read-only
+  queue:       2000                       # events queued per subscription (default 2000)
+  timeout:     10s                        # one request (default 10 s)
+  subscriptions:
+    - name:          crm
+      url:           https://crm.example.com/hooks/vq
+      events:        [call.started, call.ended, call.agent_detection]
+      filter:        ["sip:support@", "1001"]   # empty or "*": every call
+      secret:        s3cret               # optional: signs each request
+      authorization: Bearer abc           # optional: sent as the Authorization header
+      min-score-change: 0                 # optional, call.agent_detection only (below)
+      enabled:       true                 # default true
+```
+
+A list saved on the admin panel replaces the config file's (stored in `rtpmon_property` `webhooks.subscriptions`, secrets included) until "Use the config file's webhooks" is pressed there. The panel never shows a stored secret or Authorization header, and drops them when the URL moves to another host without new ones. Webhooks fire for every call vq-core reports, also those `database.store-sip-filter` keeps out of the database. These are independent of the [alarm](#alarms) `webhook:`, which keeps its own payload.
+
+**Call filter.** The same rule as the track list and the transcription filter: a call's events are sent when a pattern (trimmed, case-insensitive) is part of its From or To SIP address or its Call-ID. `*` (also an empty filter) selects every call, and the streams that belong to no SIP call; any other pattern selects only streams of matching calls.
+
+### Event types
+
+| `type`                    | When                                                                  | Volume |
+| ------------------------- | --------------------------------------------------------------------- | ------ |
+| `call.started`            | A SIP call is established (vq-core `SipCallStart`).                   | one per call |
+| `call.failed`             | A call attempt failed: rejected, canceled, timed out.                 | one per attempt |
+| `call.ended`              | BYE, or the dialog timed out.                                         | one per call |
+| `call.updated`            | re-INVITE / UPDATE.                                                   | few |
+| `call.health`             | vq-core's call-level verdict (one-way audio, asymmetries, …).         | one or a few per call |
+| `call.agent_detection`    | The turn-taking estimate of a party changed (score, turns, reply gaps, …), and the final estimate. | up to ~1 a second per call |
+| `stream.started`          | An RTP stream started. Sent with the stream's first report (about 10 s later), once its SIP call is known. | one per stream |
+| `stream.report`           | Every interval report (MOS, R-factor, loss, jitter, …).               | one every ~10 s per stream |
+| `stream.quality`          | An interval's MOS fell below `dashboard.good-mos-threshold` (`state: "poor"`), or rose back to it + 0.1 (`"good"`). Sevana MOS when decoded, else network MOS. | on change |
+| `stream.synthetic_speech` | The synthetic speech score, its provisional value or the speech it rests on changed, and the stream's last value. Streams vq-core analysed only. | up to one per report |
+| `stream.ended`            | The stream's final report; `reason: "ghost"` when vq-db closed it (no end seen within `server.ghost-stream-timeout`, or vq-core restarted). | one per stream |
+
+The human / voice-agent and synthetic-speech figures are unvalidated cues (see [Voice-agent and synthetic-speech estimates](#voice-agent-and-synthetic-speech-estimates)).
+
+### Request
+
+`POST <url>` with `Content-Type: application/json` and:
+
+| Header           | Value |
+| ---------------- | ----- |
+| `X-VQ-Event`     | the event type |
+| `X-VQ-Delivery`  | the event id (also `id` in the body; the same event sent to two subscriptions has the same id) |
+| `X-VQ-Signature` | with a secret: `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` |
+| `Authorization`  | the subscription's value, when set |
+| `User-Agent`     | `vq-db/<version>` |
+
+Verify the signature over the raw body, before parsing it, and reject old `t` values to stop replays:
+
+```python
+import hmac, hashlib
+def verify(secret: bytes, header: str, body: bytes) -> bool:
+    p = dict(kv.split("=", 1) for kv in header.split(","))
+    mac = hmac.new(secret, p["t"].encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, p["v1"])
+```
+
+Any `2xx` answer is success; anything else, a timeout or a redirect (not followed) is a failure. A failed event is retried after 1 s, 5 s, 30 s and 2 min, holding back the subscription's later events so they stay in order, and then dropped. Each subscription is delivered from its own queue, so a slow receiver delays only itself; when its queue is full, new events are dropped. Delivery is best effort: queued events are lost when vq-db stops. `seq` counts the events given to a subscription (from 1 at vq-db's start), so a gap shows what a receiver missed. The admin panel shows each subscription's delivered / failed / dropped counters and its last 50 attempts, and has a **Test** button that sends a `ping` event (`seq` 0).
+
+### Body
+
+```json
+{
+  "id": "4fb70c09-1866-41de-b147-1df39b6fad2b",
+  "type": "call.agent_detection",
+  "seq": 3,
+  "time": "2026-12-04T12:26:11.324Z",
+  "timestamp_ms": 1796387171324,
+  "instance": { "id": "probe-1", "name": "Probe" },
+  "subscription": "crm",
+  "data": { … }
+}
+```
+
+`time` / `timestamp_ms` is the event's own time (the SIP message, the end of the report's interval, the estimate). Every `data` has a **`sip`** object, `null` for a stream with no SIP call:
+
+```json
+"sip": { "call_id": "a84b4c76e66710@pc33.example.com",
+         "from": "sip:+4930123456@carrier.example", "to": "sip:support@example.com",
+         "from_user_agent": "Phone/1.0", "to_user_agent": "PBX/2.1" }
+```
+
+`from` / `to` are the AORs of the From and To headers of the call's INVITE (no display name or tag: vq-core does not publish them). The user agents are given in call events. A stream event of a call whose start vq-db never saw (it started before vq-db did and is not in the database) gives the stream report's two parties with `"direction_known": false`: then `from` / `to` are not known to be in that order. With `dashboard.public-url` set, `data.links` holds `stream` and/or `call`: the dashboard pages.
+
+Stream events also carry **`stream`**: `{ "link_id", "src_ip", "src_port", "dst_ip", "dst_port", "ssrc" }` (`link_id` is the `/streamhistory` and `/audio` id).
+
+| `type` | `data` fields besides `sip` (and `stream`) |
+| ------ | ------------------------------------------ |
+| `call.started` | `timestamp_ms`, `invite_timestamp_ms`, `post_dial_delay_ms`, `setup_code`, `from_codecs`, `to_codecs` |
+| `call.failed`  | `timestamp_ms`, `invite_timestamp_ms`, `reason` (`rejected` / `canceled` / `timeout` / `unknown`), `response_code`, `reason_phrase` |
+| `call.ended`   | `timestamp_ms`, `duration_ms`, `has_bye` (false: timed out), `bye_direction` (`caller_to_callee` / `callee_to_caller` / `unknown`), `response_codes` |
+| `call.updated` | `timestamp_ms`, `is_request`, `direction`, `updated_peer` `{aor, user_agent, codecs}` |
+| `call.health`  | `timestamp_ms`, `stream_count`, `healthy`, `warnings` `[{code, tag, explanation, stream_ids}]` (as in `/sip_call`) |
+| `call.agent_detection` | `timestamp_ms`, `final`, `changed` (the fields that changed since the call's previous estimate: `score`, `turns`, `speech_ms`, `reply_gap_median_ms`, …, `parties` when a party came or went; empty on an unchanged final), `parties` (below) |
+| `stream.started` | `timestamp_ms` (when vq-core detected the stream) |
+| `stream.report` / `stream.ended` | the report's figures, named as in `/stats`: `start_ms`, `end_ms`, `duration` (ms), `codec`, `sevana_mos`, `network_mos` (`null` when not measured), `sevana_rfactor`, `jitter`, `rtt_delay`, `rtp_packet_counter`, `lost_packet_counter`, `illegal_packet_counter`, `packet_loss_percent`, `duration_audio`, `dtx_sid` / `dtx_count` / `dtx_total`, `silence_ratio`, `synthetic_score`, `synthetic_speech_s`, `synthetic_provisional_score`; `stream.report` adds `interval_start_ms` (the report's interval is `interval_start_ms`..`end_ms`), `stream.ended` adds `reason` (`final` / `ghost`) |
+| `stream.quality` | `state` (`poor` / `good`), `mos`, `mos_source` (`sevana_mos` / `network_mos`), `threshold`, `metrics` (as `stream.report`) |
+| `stream.synthetic_speech` | `final`, `synthetic_score` (`null` until about 20 s of speech), `synthetic_speech_s`, `synthetic_provisional_score` (when vq-core sends one), `previous_score` |
+
+`call.agent_detection` parties: each party's turn-taking figures (as `turn_taking.parties` in `/sip_call`), plus `score` (`null` while `has_score` is false), `previous_score` (the party's score in the previous event, `null` when none) and `class`: `agent` (score ≥ 0.7), `human` (≤ 0.3), `uncertain` between, `unknown` without a score.
+
+**`min_score_change`** (`min-score-change` in the config file): with 0, the default, `call.agent_detection` is sent on every change of the estimate. Set to e.g. `0.05`, it is sent to that subscription only when a party's score moved at least that much since the last event sent to it, or a score appeared or went away; the final estimate is always sent.
 
 ## Alarms
 

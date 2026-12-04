@@ -71,7 +71,10 @@ type Deps struct {
 	AdminCheck func(*http.Request) bool
 	// Transcriber queues streams for speech-to-text and holds its settings.
 	Transcriber Transcriber
-	StaticDir   string
+	// Webhooks are the admin panel's webhook subscriptions and their
+	// delivery state (internal/webhook). May be nil.
+	Webhooks  Webhooks
+	StaticDir string
 	// UI is the embedded dashboard handler (internal/web). When set it owns
 	// /ui/... and the root redirect, and StaticDir is not served.
 	UI http.Handler

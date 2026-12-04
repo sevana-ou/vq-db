@@ -36,6 +36,7 @@ import (
 	"github.com/sevana-ou/vq-db/internal/state"
 	"github.com/sevana-ou/vq-db/internal/transcribe"
 	"github.com/sevana-ou/vq-db/internal/web"
+	"github.com/sevana-ou/vq-db/internal/webhook"
 	"github.com/sevana-ou/vq-db/internal/worker"
 )
 
@@ -162,6 +163,8 @@ func run() int {
 	// stored final report to it.
 	transcriber := buildTranscriber(cfg, conn, writer)
 
+	webhooks := buildWebhooks(cfg, conn)
+
 	registry := state.NewActiveStreamRegistry(cfg.AgentID, cfg.AgentName)
 	snapshot := state.NewInstanceSnapshot()
 	pipeline := ingest.NewPipeline(writer, registry, func(s model.InstanceStatistics) {
@@ -173,12 +176,13 @@ func run() int {
 			alarms.drops.Note(s)
 		}
 	})
+	pipeline.SetEventSink(webhooks)
 
 	// Idle-timeout ghost sweep runs on the bus goroutine (via on_idle) so it can
 	// safely drive the single-owner writer.
 	var onIdle func()
 	if cfg.GhostStreamTimeoutS > 0 {
-		sweeper := worker.NewGhostSweeper(writer, registry, int64(cfg.GhostStreamTimeoutS), 0)
+		sweeper := worker.NewGhostSweeper(ghostFinalizer{writer, webhooks}, registry, int64(cfg.GhostStreamTimeoutS), 0)
 		onIdle = sweeper.Tick
 	}
 	subscriber := bus.SubscriberForPort(cfg.ZeroMQPort, pipeline.OnBytes, onIdle)
@@ -202,6 +206,7 @@ func run() int {
 		deps.Control = control
 	}
 	deps.Transcriber = transcriber
+	deps.Webhooks = webhooks
 	if cfg.DashboardRoot != "" {
 		slog.Info("dashboard.root is deprecated and ignored — the dashboard is embedded in the binary", "root", cfg.DashboardRoot)
 	}
@@ -271,6 +276,7 @@ func run() int {
 		trackSync.Stop()
 	}
 	transcriber.Stop()
+	webhooks.Close()
 	if alarms != nil {
 		alarms.engine.Stop()
 		alarms.commands.Close()
@@ -376,6 +382,36 @@ func buildTranscriber(cfg *config.Config, conn *sql.DB, writer *db.Writer) *tran
 	})
 	writer.SetOnFinal(func(id int64, r model.StreamReport) { w.NoteFinal(id, r.SipPeerA, r.SipPeerB, r.SipCallID) })
 	return w
+}
+
+// buildWebhooks builds the webhook service: the config file's
+// `webhooks:` list, or the one saved in the admin panel. It exists also
+// without subscriptions, so the admin panel can add them.
+func buildWebhooks(cfg *config.Config, conn *sql.DB) *webhook.Service {
+	wc := cfg.Webhooks
+	var file []api.WebhookSubscription
+	for _, c := range wc.Subscriptions {
+		file = append(file, api.WebhookSubscription{Name: c.Name, URL: c.URL, Enabled: c.Enabled, Events: c.Events,
+			Filter: c.Filter, Secret: c.Secret, Authorization: c.Authorization, MinScoreChange: c.MinScoreChange})
+	}
+	return webhook.NewService(conn, webhook.Options{
+		InstanceID: cfg.AgentID, InstanceName: cfg.AgentName, PublicURL: cfg.PublicURL,
+		GoodMos: cfg.GoodMosThreshold, File: file, UIEditable: wc.UISettings,
+		UserAgent: "vq-db/" + version, QueueSize: wc.QueueSize, Timeout: time.Duration(wc.TimeoutS) * time.Second,
+	})
+}
+
+// ghostFinalizer stores a ghost stream's made-up final report and tells the
+// webhooks, for the idle sweep (on the bus goroutine).
+type ghostFinalizer struct {
+	writer   *db.Writer
+	webhooks *webhook.Service
+}
+
+func (g ghostFinalizer) AddFinal(r model.StreamReport) error {
+	err := g.writer.AddFinal(r)
+	g.webhooks.ObserveGhost(r)
+	return err
 }
 
 // alarmCheckEvery is how often the alarm rules are evaluated.

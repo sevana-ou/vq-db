@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$base := .Base}}
+{{template "admin-nav" .}}
+{{with .Data}}
+{{$s := .S}}{{$ro := not .Editable}}
+<div class="card">
+  <h2>{{if .New}}New webhook{{else}}Webhook: {{$s.Name}}{{end}}</h2>
+  {{if .Error}}<div class="error-banner">Error: {{.Error}}</div>{{end}}
+  <form method="post" action="{{$base}}/ui/admin/webhooks/save" class="settings-form">
+    <input type="hidden" name="id" value="{{$s.ID}}">
+    <label class="check"><input type="checkbox" name="enabled"{{if $s.Enabled}} checked{{end}}{{if $ro}} disabled{{end}}> Enabled</label>
+    <label>Name
+      <input type="text" name="name" value="{{$s.Name}}" placeholder="empty: the URL's host"{{if $ro}} disabled{{end}}></label>
+    <label>URL
+      <input type="url" name="url" value="{{$s.URL}}" required placeholder="https://crm.example.com/hooks/vq"{{if $ro}} disabled{{end}}></label>
+
+    <fieldset class="event-types"><legend>Events to send</legend>
+      <div class="muted small">Call events</div>
+      {{range .CallEvents}}<label class="check" title="{{.Description}}"><input type="checkbox" name="events" value="{{.Type}}"{{if .Checked}} checked{{end}}{{if $ro}} disabled{{end}}>
+        <span><span class="mono">{{.Type}}</span>{{if .HighVolume}} <span class="chip warning">frequent</span>{{end}}<br><span class="muted small">{{.Description}}</span></span></label>{{end}}
+      <div class="muted small">Stream events</div>
+      {{range .StreamEvents}}<label class="check" title="{{.Description}}"><input type="checkbox" name="events" value="{{.Type}}"{{if .Checked}} checked{{end}}{{if $ro}} disabled{{end}}>
+        <span><span class="mono">{{.Type}}</span>{{if .HighVolume}} <span class="chip warning">frequent</span>{{end}}<br><span class="muted small">{{.Description}}</span></span></label>{{end}}
+    </fieldset>
+
+    <label>Calls (filter)
+      <textarea name="filter" rows="3" placeholder="*"{{if $ro}} disabled{{end}}>{{.FilterText}}</textarea>
+      <span class="muted small">One pattern a line. A call's events are sent when a pattern is part of its From or To SIP address or its
+        Call-ID (case-insensitive, like the track list). <span class="mono">*</span> or empty: every call, and streams without SIP.</span></label>
+    <label>Minimum score change for <span class="mono">call.agent_detection</span>
+      <input type="text" name="min_score_change" value="{{.MinScore}}" placeholder="empty: send on every change of the estimate"{{if $ro}} disabled{{end}}>
+      <span class="muted small">e.g. 0.05: send only when a party's score moved that much since the last event sent here (or appeared).
+        The final estimate is always sent.</span></label>
+    <label>Signing secret
+      <input type="password" name="secret" value="" autocomplete="new-password"
+             placeholder="{{if .SecretHint}}{{.SecretHint}}; leave empty to keep it{{else}}none: requests are not signed{{end}}"{{if $ro}} disabled{{end}}>
+      <span class="muted small">Each request then carries <span class="mono">X-VQ-Signature: t=&lt;unix time&gt;,v1=&lt;hex HMAC-SHA256 of "t.body"&gt;</span>.</span></label>
+    {{if .SecretHint}}<label class="check"><input type="checkbox" name="clear_secret"{{if $ro}} disabled{{end}}> Remove the stored secret</label>{{end}}
+    <label>Authorization header
+      <input type="password" name="authorization" value="" autocomplete="new-password"
+             placeholder="{{if .AuthHint}}{{.AuthHint}}; leave empty to keep it{{else}}none (e.g. Bearer &lt;token&gt;){{end}}"{{if $ro}} disabled{{end}}></label>
+    {{if .AuthHint}}<label class="check"><input type="checkbox" name="clear_authorization"{{if $ro}} disabled{{end}}> Remove the stored Authorization header</label>{{end}}
+    <div class="toolbar">
+      {{if .Editable}}<button type="submit" class="primary">Save</button>{{end}}
+      <a class="btn" href="{{$base}}/ui/admin/webhooks">Cancel</a>
+    </div>
+  </form>
+  <p class="muted small">Payloads carry SIP addresses (phone numbers) and leave your network if the URL is outside it.</p>
+</div>
+{{end}}
+{{end}}

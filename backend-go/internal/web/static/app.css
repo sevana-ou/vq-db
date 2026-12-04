@@ -267,3 +267,14 @@ audio.row-audio { height: 28px; width: 220px; vertical-align: middle; }
 nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 nav.tabs a { padding: 8px 14px; border-bottom: 2px solid transparent; color: var(--text-dim); }
 nav.tabs a.active { border-bottom-color: var(--accent); color: var(--text); }
+/* ---- admin: webhooks ---- */
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
+.webhook-list li.webhook { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.webhook-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.webhook-head form { display: inline; }
+.webhook-events { display: flex; flex-wrap: wrap; gap: 4px; }
+.tone-danger { color: var(--tone-danger); }
+.settings-form textarea { width: 100%; font: inherit; }
+.settings-form fieldset.event-types { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.settings-form fieldset.event-types label.check { align-items: flex-start; }

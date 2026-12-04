@@ -89,6 +89,7 @@
   <a href="{{$base}}/ui/admin/transcriber" class="{{if eq $tab "transcriber"}}active{{end}}">Transcription service</a>
   <a href="{{$base}}/ui/admin/filter" class="{{if eq $tab "filter"}}active{{end}}">Transcription filter</a>
   <a href="{{$base}}/ui/admin/track" class="{{if eq $tab "track"}}active{{end}}">Track list</a>
+  <a href="{{$base}}/ui/admin/webhooks" class="{{if eq $tab "webhooks"}}active{{end}}">Webhooks</a>
 </nav>
 {{if .Data.NoPassword}}<div class="flash">Read-only: no admin password is configured. Set <span class="mono">dashboard.admin-password</span>
   in the config file (the output of <span class="mono">vq-db --hash-password</span>) and restart vq-db to make changes here.</div>{{end}}
