@@ -778,6 +778,8 @@ def verify(secret: bytes, header: str, body: bytes) -> bool:
     return hmac.compare_digest(mac, p["v1"])
 ```
 
+An example receiver that prints each event and checks the signature and `seq`: `scripts/webhook_receiver.py` (Python standard library only: `python3 webhook_receiver.py --port 8080 --secret <secret>`).
+
 Any `2xx` answer is success; anything else, a timeout or a redirect (not followed) is a failure. A failed event is retried after 1 s, 5 s, 30 s and 2 min, holding back the subscription's later events so they stay in order, and then dropped. Each subscription is delivered from its own queue, so a slow receiver delays only itself; when its queue is full, new events are dropped. Delivery is best effort: queued events are lost when vq-db stops. `seq` counts the events given to a subscription (from 1 at vq-db's start), so a gap shows what a receiver missed. The admin panel shows each subscription's delivered / failed / dropped counters and its last 50 attempts, and has a **Test** button that sends a `ping` event (`seq` 0).
 
 ### Body
