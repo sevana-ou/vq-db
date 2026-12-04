@@ -311,8 +311,7 @@ func partyKey(p model.TurnTakingParty) string {
 func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 	last, seen := h.turns[e.CallID]
 	prev := last.parties
-	changed := turnChanges(prev, e.Parties, seen)
-	if len(changed) == 0 && !e.Final {
+	if seen && sameEstimate(prev, e.Parties) && !e.Final {
 		return
 	}
 	if e.Final {
@@ -345,9 +344,6 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 		}
 		parties = append(parties, m)
 	}
-	if changed == nil {
-		changed = []string{}
-	}
 	at := e.Timestamp
 	if at == 0 {
 		at = h.now()
@@ -355,7 +351,7 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 	c := h.lookupCall(e.CallID)
 	ev := Event{Type: CallAgentDetection, At: at, CallID: e.CallID, final: e.Final, scores: scores,
 		Data: map[string]any{"sip": h.callSip(e.CallID), "timestamp_ms": at, "final": e.Final,
-			"parties": parties, "changed": changed}}
+			"parties": parties}}
 	if c != nil {
 		ev.From, ev.To = c.from, c.to
 	}
@@ -365,70 +361,22 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 	h.emit(ev)
 }
 
-// turnChanges names what differs between two estimates of a call: the
-// estimate fields that changed in any party, or "parties" when a party came
-// or went. The first estimate of a call is all "parties".
-func turnChanges(prev, cur []model.TurnTakingParty, seen bool) []string {
-	if !seen {
-		return []string{"parties"}
+// sameEstimate reports whether two estimates of a call are equal: the same
+// parties with the same figures (score, turns, reply gaps, shares, ...).
+func sameEstimate(prev, cur []model.TurnTakingParty) bool {
+	if len(prev) != len(cur) {
+		return false
 	}
 	old := map[string]model.TurnTakingParty{}
 	for _, p := range prev {
 		old[partyKey(p)] = p
 	}
-	var out []string
-	add := func(name string) {
-		for _, n := range out {
-			if n == name {
-				return
-			}
-		}
-		out = append(out, name)
-	}
-	if len(prev) != len(cur) {
-		add("parties")
-	}
 	for _, p := range cur {
-		q, ok := old[partyKey(p)]
-		if !ok {
-			add("parties")
-			continue
-		}
-		if p.HasScore != q.HasScore || p.Score != q.Score {
-			add("score")
-		}
-		if p.Turns != q.Turns {
-			add("turns")
-		}
-		if p.SpeechMs != q.SpeechMs {
-			add("speech_ms")
-		}
-		if p.ReplyGapMedianMs != q.ReplyGapMedianMs {
-			add("reply_gap_median_ms")
-		}
-		if p.ReplyGapIqrMs != q.ReplyGapIqrMs {
-			add("reply_gap_iqr_ms")
-		}
-		if p.FastReplyShare != q.FastReplyShare {
-			add("fast_reply_share")
-		}
-		if p.OverlapShare != q.OverlapShare {
-			add("overlap_share")
-		}
-		if p.Backchannels != q.Backchannels {
-			add("backchannels")
-		}
-		if p.BargeInStopMs != q.BargeInStopMs {
-			add("barge_in_stop_ms")
-		}
-		if p.NotAnalysable != q.NotAnalysable {
-			add("not_analysable")
-		}
-		if p.Source != q.Source || p.Destination != q.Destination || p.SSRC != q.SSRC {
-			add("stream")
+		if q, ok := old[partyKey(p)]; !ok || q != p {
+			return false
 		}
 	}
-	return out
+	return true
 }
 
 // sweep forgets ended calls and silent streams, at most once a minute.

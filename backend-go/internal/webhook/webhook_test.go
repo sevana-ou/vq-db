@@ -225,12 +225,9 @@ func TestAgentDetectionOnEveryChange(t *testing.T) {
 	if len(c.events) != 4 {
 		t.Fatalf("events: %d, want 4", len(c.events))
 	}
-	if got := c.events[1].Data["changed"]; !reflect.DeepEqual(got, []string{"turns"}) {
-		t.Errorf("changed: %v", got)
-	}
 	ev := c.events[2]
-	if got := ev.Data["changed"]; !reflect.DeepEqual(got, []string{"score", "turns"}) {
-		t.Errorf("changed: %v", got)
+	if _, ok := ev.Data["changed"]; ok {
+		t.Error("the payload carries a changed list")
 	}
 	p := ev.Data["parties"].([]map[string]any)[0]
 	if p["score"] != 0.81 || p["previous_score"] != 0.5 || p["class"] != "agent" {
@@ -379,6 +376,11 @@ func TestRetryAndGiveUp(t *testing.T) {
 	s := testService(t, nil, api.WebhookSubscription{Name: "r", URL: rcv.srv.URL, Enabled: true, Events: []string{CallStarted}})
 	s.Observe(callStart())
 	rcv.wait(t, 1)
+	// the receiver has the body before the sender has recorded the answer
+	deadline0 := time.Now().Add(2 * time.Second)
+	for s.Stats()["cfg-1"].Delivered == 0 && time.Now().Before(deadline0) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	st := s.Stats()["cfg-1"]
 	if st.Delivered != 1 || st.Retries != 2 || st.Failed != 0 || len(st.Recent) != 3 || st.Recent[1].Status != 503 {
 		t.Errorf("stats: %+v", st)

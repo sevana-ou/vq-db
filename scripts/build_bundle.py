@@ -180,6 +180,19 @@ U=vq-monitor-db-go.service
 if [ "$1" = configure ]; then
     if [ ! -e "$P/etc/vq-monitor.cfg" ]; then
         install -m 0644 "$P/etc/vq-monitor.cfg.sample" "$P/etc/vq-monitor.cfg"
+        # A new config gets a random admin password (as install.sh does): the
+        # password in a root-only file, its hash in dashboard.admin-password.
+        if grep -q "^    admin-password: *''" "$P/etc/vq-monitor.cfg"; then
+            ( umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$P/etc/admin-password.txt" )
+            hash="$("$P/bin/vq-db" --hash-password < "$P/etc/admin-password.txt" 2>/dev/null || true)"
+            if [ -n "$hash" ]; then
+                sed -i "s|^    admin-password: *''.*|    admin-password:     '$hash'|" "$P/etc/vq-monitor.cfg"
+                chmod 600 "$P/etc/vq-monitor.cfg"
+                echo "vq-db: admin panel password (/ui/admin/): see $P/etc/admin-password.txt (root only)"
+            else
+                rm -f "$P/etc/admin-password.txt"
+            fi
+        fi
     fi
     if [ -e "/etc/systemd/system/$U" ]; then
         echo "vq-db: /etc/systemd/system/$U (install.sh) overrides the packaged unit" >&2
@@ -208,7 +221,7 @@ fi
     "postrm": r"""#!/bin/sh
 set -e
 # The database under data/ stays, even on purge.
-if [ "$1" = purge ]; then rm -f /opt/vq-monitor-db-go/etc/vq-monitor.cfg; fi
+if [ "$1" = purge ]; then rm -f /opt/vq-monitor-db-go/etc/vq-monitor.cfg /opt/vq-monitor-db-go/etc/admin-password.txt; fi
 if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 """,
 }

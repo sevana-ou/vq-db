@@ -816,7 +816,7 @@ Stream events also carry **`stream`**: `{ "link_id", "src_ip", "src_port", "dst_
 | `call.ended`   | `timestamp_ms`, `duration_ms`, `has_bye` (false: timed out), `bye_direction` (`caller_to_callee` / `callee_to_caller` / `unknown`), `response_codes` |
 | `call.updated` | `timestamp_ms`, `is_request`, `direction`, `updated_peer` `{aor, user_agent, codecs}` |
 | `call.health`  | `timestamp_ms`, `stream_count`, `healthy`, `warnings` `[{code, tag, explanation, stream_ids}]` (as in `/sip_call`) |
-| `call.agent_detection` | `timestamp_ms`, `final`, `changed` (the fields that changed since the call's previous estimate: `score`, `turns`, `speech_ms`, `reply_gap_median_ms`, …, `parties` when a party came or went; empty on an unchanged final), `parties` (below) |
+| `call.agent_detection` | `timestamp_ms`, `final`, `parties` (below) |
 | `stream.started` | `timestamp_ms` (when vq-core detected the stream) |
 | `stream.report` / `stream.ended` | the report's figures, named as in `/stats`: `start_ms`, `end_ms`, `duration` (ms), `codec`, `sevana_mos`, `network_mos` (`null` when not measured), `sevana_rfactor`, `jitter`, `rtt_delay`, `rtp_packet_counter`, `lost_packet_counter`, `illegal_packet_counter`, `packet_loss_percent`, `duration_audio`, `dtx_sid` / `dtx_count` / `dtx_total`, `silence_ratio`, `synthetic_score`, `synthetic_speech_s`, `synthetic_provisional_score`; `stream.report` adds `interval_start_ms` (the report's interval is `interval_start_ms`..`end_ms`), `stream.ended` adds `reason` (`final` / `ghost`) |
 | `stream.quality` | `state` (`poor` / `good`), `mos`, `mos_source` (`sevana_mos` / `network_mos`), `threshold`, `metrics` (as `stream.report`) |

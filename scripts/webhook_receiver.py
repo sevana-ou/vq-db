@@ -59,7 +59,8 @@ def summary(ev: dict) -> str:
             out.append("%s: %s score %s%s turns %s" % (
                 p.get("source") or p.get("stream_id"), p.get("class"), p.get("score"),
                 "" if prev is None else " (was %s)" % prev, p.get("turns")))
-        out.append("changed %s%s" % (d.get("changed"), ", FINAL" if d.get("final") else ""))
+        if d.get("final"):
+            out.append("FINAL")
     elif t in ("stream.report", "stream.ended"):
         out.append("MOS sevana %s network %s, loss %s%%, jitter %s, codec %s" % (
             d.get("sevana_mos"), d.get("network_mos"), d.get("packet_loss_percent", 0), d.get("jitter"), d.get("codec")))
