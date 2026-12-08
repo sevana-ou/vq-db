@@ -174,6 +174,36 @@ type TurnTakingParty struct {
 	NotAnalysable    string  `json:"not_analysable"`
 }
 
+// The turn-taking score levels of the human / voice-agent label: a party
+// scoring at least AgentScoreThreshold is a likely voice agent (the dashboard's
+// 🤖 chip, the agent_calls alarm counter's default), at most
+// HumanScoreThreshold a likely person, uncertain in between.
+const (
+	AgentScoreThreshold = 0.7
+	HumanScoreThreshold = 0.3
+)
+
+// Turn-taking classes, as the webhooks and /agent_detection give them.
+const (
+	ClassAgent     = "agent"
+	ClassHuman     = "human"
+	ClassUncertain = "uncertain"
+	ClassUnknown   = "unknown" // no score yet
+)
+
+// Class is the party's human / voice-agent label.
+func (p TurnTakingParty) Class() string {
+	switch {
+	case !p.HasScore:
+		return ClassUnknown
+	case p.Score >= AgentScoreThreshold:
+		return ClassAgent
+	case p.Score <= HumanScoreThreshold:
+		return ClassHuman
+	}
+	return ClassUncertain
+}
+
 // CallHealthWarning is one call-level problem. Code is the stable lower-case
 // identifier ("one_way_audio", "codec_asym", ...), Tag the short label.
 type CallHealthWarning struct {

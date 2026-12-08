@@ -743,7 +743,7 @@ func windowText(s int64) string {
 
 // A party scoring at least this much on turn taking is shown as a likely
 // voice agent; the same default the agent_calls alarm counter uses.
-const agentChipScore = 0.7
+const agentChipScore = model.AgentScoreThreshold
 
 // A stream scoring at least this much on PVQA's synthetic speech score is
 // shown as likely synthetic; the synthetic_streams alarm counter's default.

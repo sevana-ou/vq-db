@@ -19,7 +19,8 @@ type Pipeline struct {
 	writer          *db.Writer
 	registry        *state.ActiveStreamRegistry // may be nil
 	onInstanceStats func(model.InstanceStatistics)
-	events          EventSink // may be nil
+	events          EventSink              // may be nil
+	turnTaking      *state.TurnTakingCache // may be nil
 }
 
 // EventSink is told every call and stream event after the writer had it, on
@@ -33,6 +34,10 @@ type EventSink interface {
 
 // SetEventSink registers the sink of the call and stream events.
 func (p *Pipeline) SetEventSink(s EventSink) { p.events = s }
+
+// SetTurnTakingCache registers the live turn-taking cache (GET
+// /agent_detection), told every TurnTaking event after the writer.
+func (p *Pipeline) SetTurnTakingCache(c *state.TurnTakingCache) { p.turnTaking = c }
 
 // NewPipeline constructs a Pipeline. registry and onInstanceStats may be nil.
 func NewPipeline(writer *db.Writer, registry *state.ActiveStreamRegistry, onInstanceStats func(model.InstanceStatistics)) *Pipeline {
@@ -115,6 +120,9 @@ func (p *Pipeline) store(event any) {
 	case model.TurnTaking:
 		if err := p.writer.AddTurnTaking(e); err != nil {
 			slog.Error("add_turn_taking failed", "err", err)
+		}
+		if p.turnTaking != nil {
+			p.turnTaking.Update(e)
 		}
 	case model.InstanceStatistics:
 		if p.onInstanceStats != nil {

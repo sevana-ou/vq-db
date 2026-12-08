@@ -676,7 +676,7 @@ The rest of the dashboard has no login. Serve it over HTTPS (reverse proxy), so 
 
 Two estimates come ready-made from vq-core and are stored, returned and shown as they are; vq-db computes neither. **Both are unvalidated cues for trends, alarms and triage, not verdicts on a single call.** Design and limits: `TURN_TAKING.md`, and vq-core's `docs/synthetic-speech/README.md`.
 
-**Turn taking** (vq-core `TurnTaking` events, `server.turn-taking.enabled` in vq-core): during a SIP call, how each party replies to the other and how likely it is an automated voice agent. vq-db keeps the latest result per call in `rtpmon_turn_taking` (a running call's at most every 5 s, the final one always) and returns it as `turn_taking` in every `/sip_calls` row and in `/sip_call`; `null` when the call has none.
+**Turn taking** (vq-core `TurnTaking` events, `server.turn-taking.enabled` in vq-core): during a SIP call, how each party replies to the other and how likely it is an automated voice agent. vq-db keeps the latest result per call in `rtpmon_turn_taking` (a running call's at most every 5 s, the final one always) and returns it as `turn_taking` in every `/sip_calls` row and in `/sip_call`; `null` when the call has none. For a verdict by Call-ID while the call runs, see [`GET /agent_detection`](AGENT_DETECTION_INTEGRATION.md).
 
 ```json
 "turn_taking": {
@@ -711,6 +711,10 @@ The dashboard shows a `🤖 Agent 0.92` chip in the SIP calls list when a party 
 | `synthetic_provisional_score` | an early value of the same score, from about 10 s of speech, clearly less reliable; set only while `synthetic_score` is `null`, and only when vq-core's PVQA config asks for it (`ProvisionalSpeechS`) |
 
 stored in the `synthetic_score` / `synthetic_speech_s` / `synthetic_provisional` columns of `rtpmon_intervals` and `rtpmon_statistics`. The dashboard shows the score on the stream page and in the call page's stream table, as a `🤖` chip from 0.5; a provisional value is shown as `~0.31`, muted, never as a `🤖` chip.
+
+### `GET /agent_detection` — human / voice-agent verdict by Call-ID
+
+`GET /agent_detection?call_id=<Call-ID>[&wait=<s>][&min_turns=<n>][&party_ip=<ip[:port]>][&format=json|text]`: the turn-taking verdict of one SIP call (`agent` / `human` / `uncertain` / `unknown`), live while the call runs, optionally waiting (at most 60 s) for a clear one. Parameters, response, errors and an Asterisk dialplan: [`AGENT_DETECTION_INTEGRATION.md`](AGENT_DETECTION_INTEGRATION.md).
 
 ## Webhooks
 
@@ -967,6 +971,10 @@ curl "http://localhost:9126/report?stream_id=${SID}&timestamp=1716625984123"
 curl 'http://localhost:9126/sip_calls?limit=25'
 curl 'http://localhost:9126/sip_call?call_id=9f6e%40pbx.example'
 curl 'http://localhost:9126/sip_events?type=4'   # only failed-call events
+
+# Human / voice-agent verdict of a call, waiting up to 20 s for a clear one.
+curl 'http://localhost:9126/agent_detection?call_id=9f6e%40pbx.example&wait=20'
+curl 'http://localhost:9126/agent_detection?call_id=9f6e%40pbx.example&party_ip=10.0.0.2&format=text'
 
 # Navigate between a SIP call and its RTP streams via the shared Call-ID.
 CID='9f6e@pbx.example'

@@ -1,0 +1,354 @@
+package api
+
+import (
+	"database/sql"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sevana-ou/vq-db/internal/model"
+)
+
+// TurnTakingLive is the read surface of the live turn-taking cache
+// (a *state.TurnTakingCache).
+type TurnTakingLive interface {
+	Get(callID string) (model.TurnTaking, bool)
+	// Changed is closed at the next update of any call.
+	Changed() <-chan struct{}
+}
+
+// The longest wait= a request may ask for, and how often a waiting request
+// looks at the database (a call that ended, an estimate the cache does not
+// hold). Variables so that tests can shorten them.
+var (
+	agentDetectionMaxWait = 60 * time.Second
+	agentDetectionPoll    = time.Second
+	agentDetectionNow     = func() int64 { return time.Now().UnixMilli() }
+)
+
+// Call states of /agent_detection, from the call's SIP events.
+const (
+	callStateUnknown = "unknown" // no SIP event of the call is stored
+	callStateRunning = "running"
+	callStateEnded   = "ended"
+	callStateFailed  = "failed"
+)
+
+// agentDetectionQuery is a parsed GET /agent_detection request.
+type agentDetectionQuery struct {
+	callID   string
+	wait     time.Duration
+	minTurns uint32
+	partyIP  string
+	text     bool
+}
+
+// agentDetectionResult is one look at a call.
+type agentDetectionResult struct {
+	callState string
+	estimate  model.TurnTaking
+	has       bool
+	party     int // index into estimate.Parties; -1 for none
+	class     string
+}
+
+// decisive: a waiting request may return.
+func (r agentDetectionResult) decisive() bool {
+	if r.class == model.ClassAgent || r.class == model.ClassHuman {
+		return true
+	}
+	if r.has && r.estimate.Final {
+		return true
+	}
+	return r.callState == callStateEnded || r.callState == callStateFailed
+}
+
+// agentDetection serves GET /agent_detection: the human / voice-agent verdict
+// of one SIP call by its Call-ID, from vq-core's turn-taking estimate, live
+// while the call runs. See docs/AGENT_DETECTION_INTEGRATION.md.
+func (a *App) agentDetection(w http.ResponseWriter, r *http.Request) {
+	q, msg := parseAgentDetectionQuery(r)
+	if msg != "" {
+		if q.text {
+			writeText(w, http.StatusUnprocessableEntity, model.ClassUnknown)
+			return
+		}
+		httpError(w, http.StatusUnprocessableEntity, msg)
+		return
+	}
+	res, err := a.lookupAgentDetection(q, true)
+	if err == nil && q.wait > 0 && !res.decisive() {
+		res, err = a.waitAgentDetection(r, q, res)
+	}
+	if err != nil {
+		if q.text {
+			writeText(w, http.StatusServiceUnavailable, model.ClassUnknown)
+			return
+		}
+		httpError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if q.text {
+		writeText(w, http.StatusOK, res.class)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.agentDetectionJSON(q, res))
+}
+
+func parseAgentDetectionQuery(r *http.Request) (agentDetectionQuery, string) {
+	v := r.URL.Query()
+	q := agentDetectionQuery{
+		callID:  v.Get("call_id"),
+		partyIP: strings.TrimSpace(v.Get("party_ip")),
+	}
+	switch f := v.Get("format"); f {
+	case "", "json":
+	case "text":
+		q.text = true
+	default:
+		return q, "format must be json or text"
+	}
+	if q.callID == "" {
+		return q, "call_id is required"
+	}
+	if s := v.Get("wait"); s != "" {
+		secs, err := strconv.ParseFloat(s, 64)
+		if err != nil || secs < 0 || secs != secs {
+			return q, "wait must be a number of seconds"
+		}
+		q.wait = min(time.Duration(secs*float64(time.Second)), agentDetectionMaxWait)
+	}
+	if s := v.Get("min_turns"); s != "" {
+		n, err := strconv.ParseUint(s, 10, 32)
+		if err != nil {
+			return q, "min_turns must be a non-negative integer"
+		}
+		q.minTurns = uint32(n)
+	}
+	if q.partyIP != "" && partyAddr(q.partyIP) == "" {
+		return q, "party_ip must be an IP address, or ip:port"
+	}
+	return q, ""
+}
+
+// lookupAgentDetection looks at a call: the live cache first, then (withDB)
+// the stored estimate; withDB also reads the call's state.
+func (a *App) lookupAgentDetection(q agentDetectionQuery, withDB bool) (agentDetectionResult, error) {
+	res := agentDetectionResult{callState: callStateUnknown, party: -1}
+	if a.deps.TurnTaking != nil {
+		res.estimate, res.has = a.deps.TurnTaking.Get(q.callID)
+	}
+	if withDB {
+		state, err := getCallState(a.deps.DB, q.callID)
+		if err != nil {
+			return res, err
+		}
+		res.callState = state
+		if !res.has {
+			stored, err := GetTurnTaking(a.deps.DB, []string{q.callID})
+			if err != nil {
+				return res, err
+			}
+			if t, ok := stored[q.callID]; ok {
+				res.estimate = model.TurnTaking{CallID: q.callID, Timestamp: t.Timestamp, Final: t.Final, Parties: t.Parties}
+				res.has = true
+			}
+		}
+	}
+	res.party, res.class = pickAgentParty(res.estimate.Parties, q)
+	return res, nil
+}
+
+// waitAgentDetection waits until the verdict is decisive, the wait runs out
+// or the client goes away; it then returns the latest look.
+func (a *App) waitAgentDetection(r *http.Request, q agentDetectionQuery, res agentDetectionResult) (agentDetectionResult, error) {
+	deadline := time.NewTimer(q.wait)
+	defer deadline.Stop()
+	poll := time.NewTicker(agentDetectionPoll)
+	defer poll.Stop()
+	for {
+		var changed <-chan struct{}
+		if a.deps.TurnTaking != nil {
+			changed = a.deps.TurnTaking.Changed()
+			// An update may have come between the last look and taking the
+			// channel: look again now that no further one can be missed.
+			next, _ := a.lookupAgentDetection(q, false)
+			if next.has {
+				next.callState = res.callState
+				res = next
+			}
+			if res.decisive() {
+				return res, nil
+			}
+		}
+		select {
+		case <-r.Context().Done():
+			return res, nil
+		case <-deadline.C:
+			return res, nil
+		case <-changed:
+		case <-poll.C:
+			next, err := a.lookupAgentDetection(q, true)
+			if err != nil {
+				return res, err
+			}
+			res = next
+			if res.decisive() {
+				return res, nil
+			}
+		}
+	}
+}
+
+// pickAgentParty chooses the party the verdict comes from: the one sending
+// from party_ip, or else the highest-scoring party with at least min_turns
+// turns. A party under min_turns counts as unknown.
+func pickAgentParty(parties []model.TurnTakingParty, q agentDetectionQuery) (int, string) {
+	counts := func(p model.TurnTakingParty) bool { return p.HasScore && p.Turns >= q.minTurns }
+	if q.partyIP != "" {
+		want := partyAddr(q.partyIP)
+		for i, p := range parties {
+			if partyMatches(p.Source, want) {
+				if !counts(p) {
+					return i, model.ClassUnknown
+				}
+				return i, p.Class()
+			}
+		}
+		return -1, model.ClassUnknown
+	}
+	best := -1
+	for i, p := range parties {
+		if counts(p) && (best < 0 || p.Score > parties[best].Score) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return -1, model.ClassUnknown
+	}
+	return best, parties[best].Class()
+}
+
+// partyAddr normalizes party_ip: "ip" or "ip:port" ("[v6]:port" for IPv6) to
+// the IP's canonical text, with ":port" when one was given; "" when invalid.
+func partyAddr(s string) string {
+	if ip := net.ParseIP(strings.Trim(s, "[]")); ip != nil {
+		return ip.String()
+	}
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		return ""
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return ""
+	}
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return ""
+	}
+	return net.JoinHostPort(ip.String(), port)
+}
+
+// partyMatches tells whether a party's source ("ip:port") is the wanted
+// address: the IP alone, or the IP and port.
+func partyMatches(source, want string) bool {
+	host, port, err := net.SplitHostPort(source)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if want == ip.String() {
+		return true
+	}
+	return want == net.JoinHostPort(ip.String(), port)
+}
+
+// getCallState reads the call's state from its stored SIP events.
+func getCallState(db *sql.DB, callID string) (string, error) {
+	rows, err := queryRows(db, "select distinct event_type from rtpmon_sip_events where call_id = ?", callID)
+	if err != nil {
+		return "", err
+	}
+	seen := map[int64]bool{}
+	for _, r := range rows {
+		seen[getI64(r, "event_type")] = true
+	}
+	switch {
+	case seen[2]: // SipCallEnd
+		return callStateEnded, nil
+	case seen[1]: // SipCallStart
+		return callStateRunning, nil
+	case seen[4]: // SipCallFailed
+		return callStateFailed, nil
+	}
+	return callStateUnknown, nil
+}
+
+func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult) map[string]any {
+	body := a.envelope()
+	body["call_id"] = q.callID
+	body["call_state"] = res.callState
+	body["class"] = res.class
+	body["min_turns"] = q.minTurns
+	body["party_ip"] = nil
+	if q.partyIP != "" {
+		body["party_ip"] = q.partyIP
+	}
+	body["status"] = "none"
+	body["timestamp"] = nil
+	body["age_ms"] = nil
+	body["party"] = nil
+	body["score"] = nil
+	body["turns"] = nil
+	parties := []map[string]any{}
+	if res.has {
+		body["status"] = "live"
+		if res.estimate.Final {
+			body["status"] = "final"
+		}
+		body["timestamp"] = res.estimate.Timestamp
+		body["age_ms"] = max(agentDetectionNow()-res.estimate.Timestamp, 0)
+		for _, p := range res.estimate.Parties {
+			parties = append(parties, turnTakingPartyJSON(p))
+		}
+	}
+	if res.party >= 0 {
+		p := res.estimate.Parties[res.party]
+		body["party"] = res.party
+		body["turns"] = p.Turns
+		if p.HasScore {
+			body["score"] = p.Score
+		}
+	}
+	body["parties"] = parties
+	return body
+}
+
+func turnTakingPartyJSON(p model.TurnTakingParty) map[string]any {
+	m := map[string]any{
+		"stream_id": p.StreamID, "source": p.Source, "destination": p.Destination, "ssrc": p.SSRC,
+		"has_score": p.HasScore, "score": nil, "class": p.Class(),
+		"turns": p.Turns, "speech_ms": p.SpeechMs,
+		"reply_gap_median_ms": p.ReplyGapMedianMs, "reply_gap_iqr_ms": p.ReplyGapIqrMs,
+		"fast_reply_share": p.FastReplyShare, "overlap_share": p.OverlapShare,
+		"backchannels": p.Backchannels, "barge_in_stop_ms": p.BargeInStopMs,
+		"not_analysable": p.NotAnalysable,
+	}
+	if p.HasScore {
+		m["score"] = p.Score
+	}
+	return m
+}
+
+// writeText answers a bare word (format=text): no trailing newline, so that
+// Asterisk's ${CURL(...)} compares equal to it.
+func writeText(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}

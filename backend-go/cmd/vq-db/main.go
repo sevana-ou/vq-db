@@ -177,6 +177,8 @@ func run() int {
 		}
 	})
 	pipeline.SetEventSink(webhooks)
+	turnTaking := state.NewTurnTakingCache()
+	pipeline.SetTurnTakingCache(turnTaking)
 
 	// Idle-timeout ghost sweep runs on the bus goroutine (via on_idle) so it can
 	// safely drive the single-owner writer.
@@ -207,6 +209,7 @@ func run() int {
 	}
 	deps.Transcriber = transcriber
 	deps.Webhooks = webhooks
+	deps.TurnTaking = turnTaking
 	if cfg.DashboardRoot != "" {
 		slog.Info("dashboard.root is deprecated and ignored — the dashboard is embedded in the binary", "root", cfg.DashboardRoot)
 	}

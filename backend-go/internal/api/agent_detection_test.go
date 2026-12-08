@@ -1,0 +1,274 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/sevana-ou/vq-db/internal/db"
+	"github.com/sevana-ou/vq-db/internal/model"
+	"github.com/sevana-ou/vq-db/internal/state"
+)
+
+// Two parties: the caller 10.0.0.1 sounds human, the callee 10.0.0.2 like an
+// agent.
+func ttParties(callerScore, calleeScore float64, turns uint32) []model.TurnTakingParty {
+	return []model.TurnTakingParty{
+		{StreamID: "s-caller", Source: "10.0.0.1:4000", Destination: "10.0.0.2:5000", HasScore: true, Score: callerScore, Turns: turns},
+		{StreamID: "s-callee", Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000", HasScore: true, Score: calleeScore, Turns: turns},
+	}
+}
+
+func agentDetectionApp(t *testing.T) (*App, *db.Writer, *state.TurnTakingCache) {
+	t.Helper()
+	conn, err := db.Open("sqlite3", "db=:memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	w := db.NewWriter(conn, "agent_1", "First")
+	if err := w.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	cache := state.NewTurnTakingCache()
+	app := NewApp(Deps{DB: conn, AgentID: "agent_1", AgentName: "First", MaxStreams: 50, TurnTaking: cache})
+	return app, w, cache
+}
+
+func getText(t *testing.T, app *App, path string) (int, string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec.Code, rec.Body.String()
+}
+
+func TestAgentDetectionValidation(t *testing.T) {
+	app, _, _ := agentDetectionApp(t)
+	for _, path := range []string{
+		"/agent_detection",
+		"/agent_detection?call_id=c1&wait=x",
+		"/agent_detection?call_id=c1&wait=-1",
+		"/agent_detection?call_id=c1&min_turns=-2",
+		"/agent_detection?call_id=c1&party_ip=host.example",
+		"/agent_detection?call_id=c1&format=xml",
+	} {
+		if code, _ := getJSON(t, app, path); code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: code %d", path, code)
+		}
+	}
+	if code, body := getText(t, app, "/agent_detection?format=text"); code != 422 || body != "unknown" {
+		t.Errorf("text error: %d %q", code, body)
+	}
+}
+
+func TestAgentDetectionUnknownCall(t *testing.T) {
+	app, _, _ := agentDetectionApp(t)
+	code, body := getJSON(t, app, "/agent_detection?call_id=nope")
+	if code != 200 || body["call_state"] != "unknown" || body["status"] != "none" || body["class"] != "unknown" ||
+		body["party"] != nil || body["score"] != nil || len(body["parties"].([]any)) != 0 {
+		t.Errorf("code=%d body=%v", code, body)
+	}
+}
+
+func TestAgentDetectionRunningCallWithoutEstimate(t *testing.T) {
+	app, w, _ := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1")
+	if body["call_state"] != "running" || body["status"] != "none" || body["class"] != "unknown" {
+		t.Errorf("body=%v", body)
+	}
+}
+
+func TestAgentDetectionLiveFromCache(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1@h", Timestamp: 1000, SetupCode: 200})
+	cache.Update(model.TurnTaking{CallID: "c1@h", Timestamp: 5000, Parties: ttParties(0.1, 0.92, 4)})
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1%40h")
+	if body["status"] != "live" || body["class"] != "agent" || body["party"] != 1.0 || body["score"] != 0.92 || body["turns"] != 4.0 {
+		t.Fatalf("body=%v", body)
+	}
+	parties := body["parties"].([]any)
+	if len(parties) != 2 || parties[0].(map[string]any)["class"] != "human" || parties[1].(map[string]any)["class"] != "agent" {
+		t.Errorf("parties=%v", parties)
+	}
+	if body["timestamp"] != 5000.0 || body["age_ms"] == nil || body["instance"] == nil {
+		t.Errorf("timestamp/age/envelope: %v", body)
+	}
+	// The cache wins over the (older, throttled) database copy.
+	w.AddTurnTaking(model.TurnTaking{CallID: "c1@h", Timestamp: 3000, Parties: ttParties(0.1, 0.1, 2)})
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c1%40h"); body["class"] != "agent" {
+		t.Errorf("database preferred over cache: %v", body)
+	}
+}
+
+func TestAgentDetectionPartyIP(t *testing.T) {
+	app, _, cache := agentDetectionApp(t)
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 5000, Parties: ttParties(0.1, 0.92, 4)})
+	cases := map[string]struct {
+		class string
+		party any
+	}{
+		"10.0.0.1":      {"human", 0.0},
+		"10.0.0.2":      {"agent", 1.0},
+		"10.0.0.2:5000": {"agent", 1.0},
+		"10.0.0.2:5001": {"unknown", nil},
+		"10.9.9.9":      {"unknown", nil},
+	}
+	for ip, want := range cases {
+		_, body := getJSON(t, app, "/agent_detection?call_id=c1&party_ip="+ip)
+		if body["class"] != want.class || body["party"] != want.party || body["party_ip"] != ip {
+			t.Errorf("party_ip=%s: class=%v party=%v", ip, body["class"], body["party"])
+		}
+	}
+}
+
+func TestAgentDetectionPartyIPv6(t *testing.T) {
+	app, _, cache := agentDetectionApp(t)
+	cache.Update(model.TurnTaking{CallID: "c1", Parties: []model.TurnTakingParty{
+		{Source: "[2001:db8::1]:4000", HasScore: true, Score: 0.2, Turns: 3},
+		{Source: "[2001:db8::2]:5000", HasScore: true, Score: 0.8, Turns: 3},
+	}})
+	for _, ip := range []string{"2001:db8:0::2", "[2001:db8::2]", "[2001:db8::2]:5000"} {
+		if _, body := getText(t, app, "/agent_detection?format=text&call_id=c1&party_ip="+ip); body != "agent" {
+			t.Errorf("party_ip=%s: %q", ip, body)
+		}
+	}
+}
+
+func TestAgentDetectionMinTurnsAndUncertain(t *testing.T) {
+	app, _, cache := agentDetectionApp(t)
+	cache.Update(model.TurnTaking{CallID: "c1", Parties: ttParties(0.1, 0.92, 2)})
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c1&min_turns=3"); body["class"] != "unknown" || body["party"] != nil {
+		t.Errorf("min_turns: %v", body)
+	}
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c1&min_turns=3&party_ip=10.0.0.2"); body["class"] != "unknown" || body["party"] != 1.0 {
+		t.Errorf("min_turns with party_ip: %v", body)
+	}
+	cache.Update(model.TurnTaking{CallID: "c2", Parties: ttParties(0.4, 0.5, 5)})
+	if _, body := getText(t, app, "/agent_detection?call_id=c2&format=text"); body != "uncertain" {
+		t.Errorf("uncertain: %q", body)
+	}
+	cache.Update(model.TurnTaking{CallID: "c3", Parties: []model.TurnTakingParty{{Source: "10.0.0.1:1", Turns: 9, NotAnalysable: "music"}}})
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c3"); body["class"] != "unknown" || body["status"] != "live" {
+		t.Errorf("no score: %v", body)
+	}
+}
+
+func TestAgentDetectionDatabaseFallback(t *testing.T) {
+	app, w, _ := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	w.AddSipCallEnd(model.SipCallEnd{CallID: "c1", Timestamp: 9000, HasBye: true})
+	w.AddTurnTaking(model.TurnTaking{CallID: "c1", Timestamp: 9000, Final: true, Parties: ttParties(0.1, 0.2, 6)})
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1")
+	if body["call_state"] != "ended" || body["status"] != "final" || body["class"] != "human" {
+		t.Errorf("body=%v", body)
+	}
+	// Without a cache at all.
+	app.deps.TurnTaking = nil
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c1"); body["class"] != "human" {
+		t.Errorf("no cache: %v", body)
+	}
+}
+
+func TestAgentDetectionFailedCall(t *testing.T) {
+	app, w, _ := agentDetectionApp(t)
+	w.AddSipCallFailed(model.SipCallFailed{CallID: "c1", Timestamp: 1000, ResponseCode: 486})
+	start := time.Now()
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1&wait=5")
+	if body["call_state"] != "failed" || time.Since(start) > 2*time.Second {
+		t.Errorf("failed call waited or wrong: %v", body)
+	}
+}
+
+func TestAgentDetectionTextFormat(t *testing.T) {
+	app, _, cache := agentDetectionApp(t)
+	cache.Update(model.TurnTaking{CallID: "c1", Parties: ttParties(0.1, 0.92, 4)})
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agent_detection?call_id=c1&format=text", nil))
+	if rec.Code != 200 || rec.Body.String() != "agent" || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("code=%d body=%q type=%q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestAgentDetectionWaitWakesOnUpdate(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	cache.Update(model.TurnTaking{CallID: "c1", Parties: ttParties(0.4, 0.5, 1)}) // uncertain
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cache.Update(model.TurnTaking{CallID: "other", Parties: ttParties(0.9, 0.9, 5)}) // another call: keeps waiting
+		time.Sleep(100 * time.Millisecond)
+		cache.Update(model.TurnTaking{CallID: "c1", Parties: ttParties(0.1, 0.95, 4)})
+	}()
+	start := time.Now()
+	code, body := getText(t, app, "/agent_detection?call_id=c1&wait=10&format=text")
+	if code != 200 || body != "agent" {
+		t.Errorf("code=%d body=%q", code, body)
+	}
+	if d := time.Since(start); d < 150*time.Millisecond || d > 3*time.Second {
+		t.Errorf("returned after %v", d)
+	}
+}
+
+func TestAgentDetectionWaitTimesOut(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	cache.Update(model.TurnTaking{CallID: "c1", Parties: ttParties(0.4, 0.5, 1)})
+	start := time.Now()
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1&wait=0.3")
+	if d := time.Since(start); d < 250*time.Millisecond || d > 2*time.Second {
+		t.Errorf("returned after %v", d)
+	}
+	if body["class"] != "uncertain" || body["status"] != "live" {
+		t.Errorf("body=%v", body)
+	}
+}
+
+func TestAgentDetectionWaitSeesCallEnd(t *testing.T) {
+	old := agentDetectionPoll
+	agentDetectionPoll = 50 * time.Millisecond
+	t.Cleanup(func() { agentDetectionPoll = old })
+	app, w, _ := agentDetectionApp(t)
+	app.deps.TurnTaking = nil // database only: woken by the poll
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	done := make(chan map[string]any)
+	go func() {
+		_, body := getJSON(t, app, "/agent_detection?call_id=c1&wait=10")
+		done <- body
+	}()
+	time.Sleep(100 * time.Millisecond)
+	w.AddSipCallEnd(model.SipCallEnd{CallID: "c1", Timestamp: 9000, HasBye: true})
+	select {
+	case body := <-done:
+		if body["call_state"] != "ended" || body["class"] != "unknown" {
+			t.Errorf("body=%v", body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("wait did not notice the call end")
+	}
+}
+
+func TestAgentDetectionWaitCapAndClientGone(t *testing.T) {
+	old := agentDetectionMaxWait
+	agentDetectionMaxWait = 200 * time.Millisecond
+	t.Cleanup(func() { agentDetectionMaxWait = old })
+	app, _, _ := agentDetectionApp(t)
+	start := time.Now()
+	getJSON(t, app, "/agent_detection?call_id=c1&wait=3600")
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("wait not capped: %v", d)
+	}
+
+	agentDetectionMaxWait = old
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/agent_detection?call_id=c1&wait=30", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	start = time.Now()
+	app.Handler().ServeHTTP(rec, req)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("request outlived its client: %v", d)
+	}
+}

@@ -328,7 +328,7 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 	for _, p := range e.Parties {
 		m := map[string]any{
 			"stream_id": p.StreamID, "source": p.Source, "destination": p.Destination, "ssrc": p.SSRC,
-			"has_score": p.HasScore, "score": nil, "class": agentClass(p),
+			"has_score": p.HasScore, "score": nil, "class": p.Class(),
 			"turns": p.Turns, "speech_ms": p.SpeechMs,
 			"reply_gap_median_ms": p.ReplyGapMedianMs, "reply_gap_iqr_ms": p.ReplyGapIqrMs,
 			"fast_reply_share": p.FastReplyShare, "overlap_share": p.OverlapShare,

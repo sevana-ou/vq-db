@@ -20,7 +20,8 @@ database, and serves a REST API plus an embedded web dashboard:
   filter grammar, response shapes); read it before touching any API surface.
   `FILTER.md` (filter mini-language), `STATS.md` (`/stats` endpoint), and
   `COMPARISON_TEST.md` (side-by-side validation) are the design/reverse-engineering
-  docs.
+  docs. `AGENT_DETECTION_INTEGRATION.md` documents `GET /agent_detection` and
+  its Asterisk use.
 - `scripts/` — all build & deploy scripts. Backend (Go): `build.py` (dev
   binary), `build_bundle.py` (self-contained bundle), `install_bundle.sh` +
   `run_test.sh` (bash, run on the target/inside the bundle), plus
@@ -170,7 +171,14 @@ construction (the writer lives on the bus goroutine).
   "Voice-agent and synthetic-speech estimates"): `TurnTaking` events are kept
   as the latest row per call in `rtpmon_turn_taking` (`Writer.AddTurnTaking`,
   a running call's at most every 5 s), returned as `turn_taking` and shown as a
-  🤖 chip and a per-party table; `Stream.synthetic_speech` lands in the
+  🤖 chip and a per-party table. `GET /agent_detection?call_id=` (`api/agent_detection.go`,
+  docs/AGENT_DETECTION_INTEGRATION.md)
+  gives a call's verdict live (`agent`/`human`/`uncertain`/`unknown`, the
+  thresholds in `model.TurnTakingParty.Class`, shared with webhooks and web):
+  from `state.TurnTakingCache` (fed by `ingest.Pipeline` on every event,
+  unthrottled, no DB write), then the DB; `wait=` long-polls on the cache's
+  `Changed()` channel, `party_ip=` picks the party by RTP source,
+  `format=text` returns the bare word for Asterisk `CURL()`. `Stream.synthetic_speech` lands in the
   `synthetic_score` / `synthetic_speech_s` report columns. Alarm counters
   `agent_calls` and `synthetic_streams` (rule key `score`) measure them.
 - `internal/api/mix.go` — the call recording (`GET /call_audio`): the stored audio

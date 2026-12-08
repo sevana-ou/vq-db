@@ -73,8 +73,11 @@ type Deps struct {
 	Transcriber Transcriber
 	// Webhooks are the admin panel's webhook subscriptions and their
 	// delivery state (internal/webhook). May be nil.
-	Webhooks  Webhooks
-	StaticDir string
+	Webhooks Webhooks
+	// TurnTaking is the live turn-taking cache (state.TurnTakingCache) that
+	// GET /agent_detection reads first. May be nil: the database is used.
+	TurnTaking TurnTakingLive
+	StaticDir  string
 	// UI is the embedded dashboard handler (internal/web). When set it owns
 	// /ui/... and the root redirect, and StaticDir is not served.
 	UI http.Handler
@@ -98,6 +101,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /summary", a.summary)
 	mux.HandleFunc("GET /sip_calls", a.sipCalls)
 	mux.HandleFunc("GET /sip_call", a.sipCall)
+	mux.HandleFunc("GET /agent_detection", a.agentDetection)
 	mux.HandleFunc("GET /alarms", a.alarms)
 	mux.HandleFunc("GET /sip_events", a.sipEvents)
 	mux.HandleFunc("GET /audio", a.audio)

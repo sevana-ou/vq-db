@@ -215,3 +215,19 @@ func TestPipelineFeedsEventSink(t *testing.T) {
 		t.Errorf("ghosts: %v", sink.ghosts)
 	}
 }
+
+func TestPipelineFeedsTurnTakingCache(t *testing.T) {
+	_, p, _ := newPipeline(t)
+	cache := state.NewTurnTakingCache()
+	p.SetTurnTakingCache(cache)
+	p.Dispatch(model.TurnTaking{CallID: "c1", Timestamp: 1000, Parties: []model.TurnTakingParty{{HasScore: true, Score: 0.9, Turns: 4}}})
+	got, ok := cache.Get("c1")
+	if !ok || got.Parties[0].Score != 0.9 {
+		t.Fatalf("cache: %v %v", got, ok)
+	}
+	// A second event within the writer's 5 s throttle still reaches the cache.
+	p.Dispatch(model.TurnTaking{CallID: "c1", Timestamp: 2000, Parties: []model.TurnTakingParty{{HasScore: true, Score: 0.2, Turns: 5}}})
+	if got, _ := cache.Get("c1"); got.Timestamp != 2000 {
+		t.Errorf("cache not updated: %v", got)
+	}
+}

@@ -186,17 +186,3 @@ func failReason(r int) string {
 	}
 	return "unknown"
 }
-
-// agentClass is the human / voice-agent label of a turn-taking score, at the
-// dashboard's chip level (0.7).
-func agentClass(p model.TurnTakingParty) string {
-	switch {
-	case !p.HasScore:
-		return "unknown"
-	case p.Score >= 0.7:
-		return "agent"
-	case p.Score <= 0.3:
-		return "human"
-	}
-	return "uncertain"
-}
