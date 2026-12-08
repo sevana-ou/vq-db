@@ -18,16 +18,14 @@ database, and serves a REST API plus an embedded web dashboard:
   the earlier Flutter Web dashboard it replaced is not part of this repo.
 - `docs/` — `vq_db_api.md` is the authoritative REST API reference (endpoints,
   filter grammar, response shapes); read it before touching any API surface.
-  `FILTER.md` (filter mini-language), `STATS.md` (`/stats` endpoint), and
-  `COMPARISON_TEST.md` (side-by-side validation) are the design/reverse-engineering
-  docs. `AGENT_DETECTION_INTEGRATION.md` documents `GET /agent_detection` and
+  `FILTER.md` (filter mini-language) and `STATS.md` (`/stats` endpoint) are
+  the design/reverse-engineering docs. `AGENT_DETECTION_INTEGRATION.md` documents `GET /agent_detection` and
   its Asterisk use.
 - `scripts/` — all build & deploy scripts. Backend (Go): `build.py` (dev
   binary), `build_bundle.py` (self-contained bundle), `install_bundle.sh` +
   `run_test.sh` (bash, run on the target/inside the bundle), plus
-  `vq-db.service` and `vq-db.cfg.sample`.
-  `nginx-beta.conf` is the reverse-proxy config. `README.md` covers install
-  paths and the config reference.
+  `vq-db.service` and `vq-db.cfg.sample`. `README.md` covers install
+  paths, a reverse-proxy example and the config reference.
 
 ## Commands
 

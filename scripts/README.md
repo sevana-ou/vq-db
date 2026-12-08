@@ -60,9 +60,22 @@ The dashboard is server-rendered by the backend itself
 `go:embed`) — there is no separate frontend build or deploy step. (The old
 Flutter app and its `frontend_*.py` helpers are not part of this repo.)
 
-`nginx-beta.conf` is a sample reverse-proxy config (sets `X-Forwarded-Prefix`
-for sub-path mounting, which the backend honours when generating UI links and
-redirects).
+To serve vq-db under a sub-path of another site, pass the prefix in
+`X-Forwarded-Prefix`; the backend uses it for UI links and redirects. For
+nginx, inside the site's `server` block (set `dashboard.host: 127.0.0.1`):
+
+```nginx
+location = /vq { return 301 /vq/; }
+location /vq/ {
+    proxy_pass http://127.0.0.1:9146/;          # the trailing slash strips /vq
+    proxy_set_header Host               $host;
+    proxy_set_header X-Forwarded-For    $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto  $scheme;
+    proxy_set_header X-Forwarded-Prefix /vq;
+    proxy_buffering    off;                     # audio and CSV downloads
+    proxy_read_timeout 300s;                    # also covers /agent_detection?wait=
+}
+```
 
 ## Config expectations
 
