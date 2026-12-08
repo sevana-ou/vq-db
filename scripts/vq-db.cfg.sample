@@ -1,11 +1,8 @@
-# Sample configuration for vq-monitor-db-go (the Go re-implementation of vq-db).
+# Sample configuration for vq-db, installed to /opt/vq-db/etc/vq-monitor.cfg.
 #
-# This is the GO service's OWN config. It is designed to run IN PARALLEL with the
-# C++ vq-db (dashboard :9126) and the Python vq-monitor-db (dashboard :9136): it
-# connects to the SAME vq-core instance (the server.zeromq-* ports below) but
-# uses its OWN dashboard port and database/data directory, so the three services
-# never collide. Installed to /opt/vq-monitor-db-go/etc/vq-monitor.cfg — it does
-# NOT touch any other config.
+# It has the layout of vq-core's vq-monitor.cfg (vq-db could read that file
+# too), but install.sh and the .deb give vq-db its own copy: the
+# server.zeromq-* ports below must match the vq-core instance it listens to.
 #
 # vq-db reads only the blocks below: logging, server.instance, server.zeromq-*,
 # server.track-resync-interval, server.ghost-stream-timeout, server.pidfile-db,
@@ -20,21 +17,19 @@ server:
     instance:
         id:                 agent_1
         name:               First instance
-    # SAME ports as the C++/Python vq-db: all subscribe to the one vq-core
-    # instance (PUB/SUB fans out to every subscriber; the REQ control socket is
-    # shared).
+    # vq-core's ports (PUB/SUB fans out to every subscriber, so other
+    # listeners may share the bus).
     zeromq-port:            9125    # vq-core PUB bus (default)
     zeromq-control-port:    9127    # vq-core REP control socket (default)
     track-resync-interval:  60      # seconds; re-apply persisted track patterns to
                                     # vq-core if it restarts. 0 disables.
     ghost-stream-timeout:   120s    # finalize an active stream whose stream_finish
                                     # never arrived after this idle time. 0 disables.
-    pidfile-db:             /opt/vq-monitor-db-go/data/vq-db.pid
+    pidfile-db:             /opt/vq-db/data/vq-db.pid
 
 dashboard:
-    # DIFFERENT from the C++ vq-db (9126) and Python vq-monitor-db (9136) so all
-    # three can run at once during the side-by-side migration soak.
-    # The web UI is embedded in the binary and served at /ui/ (the root
+    # 9146, not the built-in default 9126, so that existing links, reverse
+    # proxies and PBX scripts keep working. The web UI is embedded in the binary and served at /ui/ (the root
     # redirects there); `root:` is deprecated and ignored.
     host:               0.0.0.0     # bind address; 127.0.0.1 behind a reverse proxy
                                     # (the --host flag overrides it)
@@ -49,7 +44,7 @@ dashboard:
     # Password of the dashboard's admin panel (/ui/admin/: the track list, the
     # transcription service and filter). Empty: the panel is read-only. A fresh
     # install.sh sets a random one (password in etc/admin-password.txt). Put the hash printed by
-    #   /opt/vq-monitor-db-go/bin/vq-db --hash-password
+    #   /opt/vq-db/bin/vq-db --hash-password
     # here (the clear-text password works too). A login lasts the browser
     # session, or 30 days with "Remember me"; changing it logs everyone out.
     admin-password:     ''
@@ -66,13 +61,12 @@ pvqa:
 
 database:
     engine:             sqlite3
-    # OWN database file, separate from the other deployments'.
-    connection:         "db=/opt/vq-monitor-db-go/data/vq-monitor.sqlite"
+    connection:         "db=/opt/vq-db/data/vq-monitor.sqlite"
     records-lifetime:   7d          # expire whole streams + SIP events once all older than this
     audio-lifetime:     1d          # purge stored audio sooner than the record lifetime (audio is heavy)
     compact:            true        # give swept space back to the filesystem (default); the first start
                                     # after an upgrade runs a one-time VACUUM before ingest begins
-    csv:                /opt/vq-monitor-db-go/data/vq-db.csv
+    csv:                /opt/vq-db/data/vq-db.csv
 
     # --- Optional: in-memory + bounded retention (all off by default) ---------
     # Keep the database entirely in RAM (nothing written to disk; data is lost on

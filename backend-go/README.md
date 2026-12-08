@@ -1,11 +1,9 @@
 # vq-db (Go)
 
 Go re-implementation of the `vq-db` component, ported from the (now removed)
-Python reference. It is a
-drop-in peer of the earlier C++ and Python builds: same `vq-monitor.cfg`,
-same SQL schema, same ZeroMQ bus/control protocol, and the same REST API
-([../docs/vq_db_api.md](../docs/vq_db_api.md)), so it can run side by side on a
-different `dashboard.port` during validation.
+Python reference. It replaced the earlier C++ and Python builds with the same
+`vq-monitor.cfg`, SQL schema, ZeroMQ bus/control protocol and REST API
+([../docs/vq_db_api.md](../docs/vq_db_api.md)).
 
 Single static, CGo-free binary (~19 MB) — no venv, no wheels, cross-compilable
 from any host.
@@ -27,15 +25,16 @@ proxies `/track*` to vq-core's control socket. Cross-compile with `GOOS`/`GOARCH
 
 `../scripts/build_bundle.py` compiles the binary (dashboard embedded via
 `go:embed`) and packs it with `install.sh` + systemd unit + config sample +
-`run_test.sh` into one `dist/vq-monitor-db-go-<version>-<os>-<arch>.tgz`.
-On the target, `sudo ./install.sh` installs it under `/opt/vq-monitor-db-go`
-(dashboard :9146), running in parallel with the C++ and Python builds.
+`run_test.sh` into one `dist/vq-db-<version>-<os>-<arch>.tgz`.
+On the target, `sudo ./install.sh` installs it under `/opt/vq-db` as the `vq-db`
+systemd service (dashboard :9146), taking over an install from before 2.8.2
+(`vq-monitor-db-go`, `/opt/vq-monitor-db-go`); see `../scripts/README.md`.
 
 To try a bundle without installing, unpack it and run it in place — it serves
 the dashboard with a local SQLite DB (under `./.run_test/`), no root needed:
 
 ```sh
-tar xzf vq-monitor-db-go-*.tgz && cd vq-monitor-db-go-*/
+tar xzf vq-db-*.tgz && cd vq-db-*/
 ./run_test.sh                       # dashboard + API on :9156 (DASH_PORT= to change)
 curl -s http://localhost:9156/version
 ```

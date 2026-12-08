@@ -1,0 +1,18 @@
+[Unit]
+Description=vq-db: VQ monitor database writer and dashboard
+Wants=network-online.target
+After=network.target network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/vq-db/data
+# Self-contained install laid down by install.sh (scripts/install_bundle.sh)
+# or the .deb. A single static binary: no venv, no interpreter.
+ExecStart=/opt/vq-db/bin/vq-db --config /opt/vq-db/etc/vq-monitor.cfg
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

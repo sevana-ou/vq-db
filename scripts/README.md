@@ -16,13 +16,13 @@ persists to the configured database, and serves the dashboard. It reads the same
 
 ```sh
 # Build a self-contained bundle (static binary with embedded dashboard + installer):
-scripts/build_bundle.py            # -> backend-go/dist/vq-monitor-db-go-<version>-<os>-<arch>.tgz
+scripts/build_bundle.py            # -> backend-go/dist/vq-db-<version>-<os>-<arch>.tgz
 GOOS=linux GOARCH=arm64 scripts/build_bundle.py   # cross-compile
 
 # Copy the .tgz + install.sh to the target, then:
-sudo ./install.sh                             # unpacks the newest vq-monitor-db-go-*.tgz beside it
-sudo systemctl enable --now vq-monitor-db-go
-journalctl -u vq-monitor-db-go -f
+sudo ./install.sh                             # unpacks the newest vq-db-*.tgz beside it
+sudo systemctl enable --now vq-db
+journalctl -u vq-db -f
 ```
 
 Or in one line, from the published bundle (a version is optional; it also enables and
@@ -30,11 +30,26 @@ starts the service):
 
 ```sh
 curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash
-curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash -s -- 2.5.2
+curl -fsSL https://f.sevana.biz/install-vq-db.sh | sudo bash -s -- 2.8.2
 ```
 
-Installs under `/opt/vq-monitor-db-go` (dashboard port **9146**), running in
-parallel with any earlier C++/Python build. To smoke-test a bundle in place
+Installs under `/opt/vq-db` as the `vq-db` service (dashboard port **9146**).
+The one-line installer downloads `vq-db-<version>-linux-<arch>.tgz` (or
+`vq-db-latest-linux-<arch>.tgz`) from the base URL: publish the bundles under
+those names. A version before 2.8.2 is installed with its own bundle's
+`install.sh`.
+
+Upgrading from before 2.8.2 (`vq-monitor-db-go.service`, `/opt/vq-monitor-db-go`):
+`install.sh` and the `.deb` stop and disable the old service, move its
+`etc/vq-monitor.cfg` (with `/opt/vq-monitor-db-go/` paths rewritten to
+`/opt/vq-db/`), `etc/admin-password.txt` and `data/` (the database) to
+`/opt/vq-db`, remove the old unit, and enable and start `vq-db` if the old
+service was running or enabled. When `/opt/vq-db/etc/vq-monitor.cfg` already
+exists the old directory is left alone. A `vq-db.service` that is not this one
+(the old C++ vq-db) is stopped and disabled and its unit file renamed to
+`<unit>.cpp-backup`; `/etc/vq-monitor` and `/var/vq-monitor` are not touched.
+
+To smoke-test a bundle in place
 without installing, unpack it and run `./run_test.sh` (dashboard + local SQLite
 on :9156). Full details: [`../backend-go/README.md`](../backend-go/README.md).
 
@@ -68,7 +83,7 @@ pvqa:
   config: /opt/vq-monitor/pvqa.cfg   # detector IntThresh values for the detector counters
 database:
   engine: sqlite3
-  connection: "db=/opt/vq-monitor-db-go/data/vq-monitor.sqlite"
+  connection: "db=/opt/vq-db/data/vq-monitor.sqlite"
   records-lifetime: 7d
   audio-lifetime: 1d
   compact: true                # shrink the SQLite file as old data is swept (default; see docs/vq_db_api.md)

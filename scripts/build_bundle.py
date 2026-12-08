@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Build a self-contained, offline-installable vq-monitor-db-go bundle: the Go
-vq-db binary (web dashboard embedded) + deploy files, packed into ONE archive
-that installs under /opt/vq-monitor-db-go to run IN PARALLEL with the C++ and
-Python vq-db builds.
+"""Build a self-contained, offline-installable vq-db bundle: the Go vq-db
+binary (web dashboard embedded) + deploy files, packed into ONE archive that
+installs under /opt/vq-db as the vq-db systemd service.
 
 Produces:
-  backend-go/dist/vq-monitor-db-go-<version>-<os>-<arch>.tgz  containing:
+  backend-go/dist/vq-db-<version>-<os>-<arch>.tgz  containing:
       bin/vq-db                 the static Go binary (CGo-free, dashboard embedded)
-      vq-monitor-db-go.service  systemd unit
-      vq-monitor.cfg.sample     sample config (parallel-run defaults)
+      vq-db.service             systemd unit
+      vq-monitor.cfg.sample     sample config
       install.sh                offline installer
       run_test.sh               run in-place (local sqlite, no install)
       README.md, VERSION, LICENSE, NOTICE
   backend-go/dist/vq-db_<version>_<arch>.deb   the same as a Debian package
                                 (linux only, when dpkg-deb exists; --no-deb skips it)
   backend-go/dist/install.sh    a copy of the installer, so the two ship together
-  backend-go/dist/install-vq-db.sh and vq-monitor-db-go-latest-<os>-<arch>.tgz
+  backend-go/dist/install-vq-db.sh and vq-db-latest-<os>-<arch>.tgz
                                 copies under the fixed names the one-line installer uses
 
 No venv, no wheels, no separate web assets: one static binary — the dashboard
@@ -99,7 +98,7 @@ def main() -> int:
         die(f"version must be MAJOR.MINOR.PATCH, not {version!r}")
     goos = os.environ.get("GOOS") or go_env("GOOS")
     goarch = os.environ.get("GOARCH") or go_env("GOARCH")
-    name = f"vq-monitor-db-go-{version}-{goos}-{goarch}"
+    name = f"vq-db-{version}-{goos}-{goarch}"
     dist = GO_DIR / "dist"
 
     with tempfile.TemporaryDirectory() as stage:
@@ -124,8 +123,8 @@ def main() -> int:
         print(">> Staging deploy files ...")
         stage_file(SELF_DIR / "install_bundle.sh", pkg / "install.sh", 0o755)
         stage_file(SELF_DIR / "run_test.sh", pkg / "run_test.sh", 0o755)
-        stage_file(SELF_DIR / "vq-monitor-db-go.service", pkg / "vq-monitor-db-go.service", 0o644)
-        stage_file(SELF_DIR / "vq-monitor-db-go.cfg.sample", pkg / "vq-monitor.cfg.sample", 0o644)
+        stage_file(SELF_DIR / "vq-db.service", pkg / "vq-db.service", 0o644)
+        stage_file(SELF_DIR / "vq-db.cfg.sample", pkg / "vq-monitor.cfg.sample", 0o644)
         if (GO_DIR / "README.md").is_file():
             stage_file(GO_DIR / "README.md", pkg / "README.md", 0o644)
         for legal in ("LICENSE", "NOTICE"):
@@ -134,7 +133,7 @@ def main() -> int:
         git_sha = git_commit()
         go_ver = subprocess.run(["go", "version"], capture_output=True, text=True, check=True).stdout.split()[2]
         (pkg / "VERSION").write_text(
-            f"name=vq-monitor-db-go\n"
+            f"name=vq-db\n"
             f"version={version}\n"
             f"git={git_sha}\n"
             f"built={datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
@@ -152,7 +151,7 @@ def main() -> int:
         stage_file(SELF_DIR / "install_bundle.sh", dist / "install.sh", 0o755)
         # Fixed names for the one-line installer (f.sevana.biz).
         stage_file(SELF_DIR / "install_bundle.sh", dist / "install-vq-db.sh", 0o755)
-        stage_file(archive, dist / f"vq-monitor-db-go-latest-{goos}-{goarch}.tgz", 0o644)
+        stage_file(archive, dist / f"vq-db-latest-{goos}-{goarch}.tgz", 0o644)
         deb = None
         if args.deb and goos == "linux":
             deb = build_deb(pkg, version, goarch, dist)
@@ -164,20 +163,69 @@ def main() -> int:
         print(f"  {human_size(deb.stat().st_size)}  {deb}")
     print(f"  (vq-db {version}, dashboard embedded, {goos}/{goarch})")
     print(f"Installer copied to {dist / 'install.sh'} — ship both to the target, then run:")
-    print("   sudo ./install.sh            # picks the newest vq-monitor-db-go-*.tgz beside it")
+    print("   sudo ./install.sh            # picks the newest vq-db-*.tgz beside it")
     print("Or test in-place without installing (unpack the .tgz, then from inside it):")
     print("   ./run_test.sh               # serves the dashboard on :9156 with a local sqlite DB")
     return 0
 
 
 # .deb maintainer scripts; like install_bundle.sh they never replace an existing
-# vq-monitor.cfg and never touch data/.
+# vq-monitor.cfg and never delete data/. They take over what install_bundle.sh
+# takes over: an install from before 2.8.2 (/opt/vq-monitor-db-go, its unit
+# vq-monitor-db-go.service; the package was named vq-db already, so dpkg sees an
+# upgrade and removes the old files itself) and a foreign vq-db.service (the old
+# C++ vq-db) in /etc/systemd/system, which would override the packaged unit.
 DEB_SCRIPTS = {
+    "preinst": r"""#!/bin/sh
+set -e
+O=/opt/vq-monitor-db-go
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+        # Before 2.8.2: remember whether it ran, then stop it.
+        if systemctl is-enabled --quiet vq-monitor-db-go.service 2>/dev/null || \
+           systemctl is-active --quiet vq-monitor-db-go.service 2>/dev/null; then
+            mkdir -p "$O" && touch "$O/.vq-db-migrate-enable"
+        fi
+        [ ! -d /run/systemd/system ] || systemctl stop vq-monitor-db-go.service 2>/dev/null || true
+        systemctl disable vq-monitor-db-go.service 2>/dev/null || true
+    fi
+    rm -f /etc/systemd/system/vq-monitor-db-go.service
+    # A vq-db.service that is not ours (the old C++ vq-db).
+    F=/etc/systemd/system/vq-db.service
+    if [ -f "$F" ] && ! grep -q "^ExecStart=/opt/vq-db/bin/vq-db " "$F"; then
+        echo "vq-db: stopping and disabling the previous vq-db service; its unit is kept as $F.cpp-backup" >&2
+        if command -v systemctl >/dev/null 2>&1; then
+            [ ! -d /run/systemd/system ] || systemctl stop vq-db.service 2>/dev/null || true
+            systemctl disable vq-db.service 2>/dev/null || true
+        fi
+        mv -f "$F" "$F.cpp-backup"
+    fi
+fi
+""",
     "postinst": r"""#!/bin/sh
 set -e
-P=/opt/vq-monitor-db-go
-U=vq-monitor-db-go.service
+P=/opt/vq-db
+O=/opt/vq-monitor-db-go
+U=vq-db.service
 if [ "$1" = configure ]; then
+    # Before 2.8.2: move the config, admin password and database over.
+    start_migrated=no
+    if [ -d "$O" ] && [ ! -e "$P/etc/vq-monitor.cfg" ]; then
+        for f in vq-monitor.cfg admin-password.txt; do
+            if [ -e "$O/etc/$f" ]; then mv "$O/etc/$f" "$P/etc/$f"; fi
+        done
+        if [ -e "$P/etc/vq-monitor.cfg" ]; then
+            sed -i "s|$O/|$P/|g" "$P/etc/vq-monitor.cfg"
+            echo "vq-db: moved the config, admin password and database from $O to $P"
+        fi
+        if [ -d "$O/data" ]; then
+            find "$O/data" -mindepth 1 -maxdepth 1 -exec mv -t "$P/data" {} +
+        fi
+        if [ -e "$O/.vq-db-migrate-enable" ]; then start_migrated=yes; fi
+        rm -f "$O/.vq-db-migrate-enable" "$O/etc/vq-monitor.cfg.sample"
+        rm -rf "$O/bin" "$O/dashboard"
+        rmdir "$O/data" "$O/etc" "$O" 2>/dev/null || true
+    fi
     if [ ! -e "$P/etc/vq-monitor.cfg" ]; then
         install -m 0644 "$P/etc/vq-monitor.cfg.sample" "$P/etc/vq-monitor.cfg"
         # A new config gets a random admin password (as install.sh does): the
@@ -199,7 +247,7 @@ if [ "$1" = configure ]; then
     fi
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
-        if [ -z "$2" ]; then
+        if [ -z "$2" ] || [ "$start_migrated" = yes ]; then
             systemctl enable "$U"
             systemctl restart "$U" || true
         else
@@ -212,7 +260,7 @@ fi
 """,
     "prerm": r"""#!/bin/sh
 set -e
-U=vq-monitor-db-go.service
+U=vq-db.service
 if [ "$1" = remove ] && command -v systemctl >/dev/null 2>&1; then
     [ ! -d /run/systemd/system ] || systemctl stop "$U" || true
     systemctl disable "$U" || true
@@ -221,7 +269,7 @@ fi
     "postrm": r"""#!/bin/sh
 set -e
 # The database under data/ stays, even on purge.
-if [ "$1" = purge ]; then rm -f /opt/vq-monitor-db-go/etc/vq-monitor.cfg /opt/vq-monitor-db-go/etc/admin-password.txt; fi
+if [ "$1" = purge ]; then rm -f /opt/vq-db/etc/vq-monitor.cfg /opt/vq-db/etc/admin-password.txt; fi
 if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 """,
 }
@@ -234,13 +282,13 @@ def build_deb(pkg: Path, version: str, goarch: str, dist: Path) -> Path:
     arch = DEB_ARCH.get(goarch, goarch)
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "root"
-        app = root / "opt/vq-monitor-db-go"
+        app = root / "opt/vq-db"
         doc = root / "usr/share/doc/vq-db"
         (app / "data").mkdir(parents=True)
         files = [
             ("bin/vq-db", app / "bin/vq-db", 0o755),
             ("vq-monitor.cfg.sample", app / "etc/vq-monitor.cfg.sample", 0o644),
-            ("vq-monitor-db-go.service", root / "usr/lib/systemd/system/vq-monitor-db-go.service", 0o644),
+            ("vq-db.service", root / "usr/lib/systemd/system/vq-db.service", 0o644),
             ("LICENSE", doc / "copyright", 0o644),
             ("NOTICE", doc / "NOTICE", 0o644),
             ("VERSION", doc / "VERSION", 0o644),
@@ -257,7 +305,7 @@ def build_deb(pkg: Path, version: str, goarch: str, dist: Path) -> Path:
             f"Installed-Size: {size_kb}\n"
             "Description: VoIP monitoring database writer and dashboard (VQ suite)\n"
             " Subscribes to vq-core over ZeroMQ, stores its reports and serves the web\n"
-            " dashboard on port 9146. Installs under /opt/vq-monitor-db-go.\n"
+            " dashboard on port 9146. Installs under /opt/vq-db.\n"
         )
         for name, text in DEB_SCRIPTS.items():
             (debian / name).write_text(text)

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Install (or upgrade) vq-monitor-db-go (the Go vq-db; the dashboard is
-# embedded in the binary) under /opt/vq-monitor-db-go, from a bundle built by
-# scripts/build_bundle.py.
+# Install (or upgrade) vq-db (the dashboard is embedded in the binary) under
+# /opt/vq-db as the vq-db systemd service, from a bundle built by
+# scripts/build_bundle.py. The install is self-contained under /opt/vq-db: its
+# own config, dashboard port (9146) and database.
 #
-# Designed to run IN PARALLEL with the C++ vq-db and the Python vq-monitor-db:
-# the whole install is self-contained under /opt/vq-monitor-db-go and uses its
-# OWN config, dashboard port (9146), and database. It does NOT touch
-# /etc/vq-monitor, /var/vq-monitor, /opt/vq-monitor-db, or any other service
-# unit — the three services coexist (same vq-core bus ports, different dashboard
-# ports).
+# Earlier installs are taken over:
+#   - /opt/vq-monitor-db-go (vq-monitor-db-go.service, vq-db before 2.8.2): its
+#     config, admin password and database move to /opt/vq-db (paths in the
+#     config rewritten), its unit is removed, and vq-db runs if it ran.
+#   - a vq-db.service that is not this one (the old C++ vq-db): stopped,
+#     disabled, and its unit file kept as <unit>.cpp-backup. Its config and
+#     data (/etc/vq-monitor, /var/vq-monitor) are not touched.
 #
 # No venv, no wheels, no interpreter, no separate web assets: one static
 # binary. Idempotent — re-running upgrades in place (stops a running service,
@@ -20,9 +22,10 @@
 #
 # Local (as root on the target host):
 #   sudo ./install.sh                   # the unpacked bundle it sits in, else the newest
-#                                       # vq-monitor-db-go-*.tgz beside it (or in $PWD)
-#   sudo ./install.sh vq-monitor-db-go-2.5.2-linux-amd64.tgz
-#   sudo ./install.sh 2.5.2             # download that version ("latest" works too)
+#                                       # vq-db-*.tgz beside it (or in $PWD)
+#   sudo ./install.sh vq-db-2.8.2-linux-amd64.tgz
+#   sudo ./install.sh 2.8.2             # download that version ("latest" works too;
+#                                       # bundles before 2.8.2 carry their own install.sh)
 #
 # Environment: VQ_BASEURL   download base URL  (default https://f.sevana.biz)
 #              VQ_VERSION   version to fetch   (or pass it as the argument)
@@ -32,12 +35,14 @@ set -euo pipefail
 main() {
 downloaded=no
 
-APP=/opt/vq-monitor-db-go
+APP=/opt/vq-db
 BIN="$APP/bin"
 ETC="$APP/etc"
 DATA="$APP/data"
-SERVICE=vq-monitor-db-go
+SERVICE=vq-db
 UNIT="/etc/systemd/system/${SERVICE}.service"
+OLD_APP=/opt/vq-monitor-db-go
+OLD_SERVICE=vq-monitor-db-go
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 
@@ -67,7 +72,7 @@ if [ -z "$ARCHIVE" ] && [ -z "$WANT" ]; then
     elif [ -f "$SELF_DIR/bin/vq-db" ]; then
         SRC="$SELF_DIR"
     else
-        ARCHIVE="$(ls -t "$SELF_DIR"/vq-monitor-db-go-*.tgz ./vq-monitor-db-go-*.tgz 2>/dev/null | head -1 || true)"
+        ARCHIVE="$(ls -t "$SELF_DIR"/vq-db-*.tgz ./vq-db-*.tgz 2>/dev/null | head -1 || true)"
         [ -n "$ARCHIVE" ] || WANT=latest
     fi
 fi
@@ -80,7 +85,7 @@ if [ -z "$ARCHIVE" ] && [ -n "$WANT" ]; then
         aarch64) arch=arm64 ;;
         *) echo "no vq-db bundle for $(uname -m)" >&2; exit 1 ;;
     esac
-    URL="$BASEURL/vq-monitor-db-go-$WANT-linux-$arch.tgz"
+    URL="$BASEURL/vq-db-$WANT-linux-$arch.tgz"
     echo ">> Downloading $URL"
     curl -fsSL "$URL" -o "$TMP/bundle.tgz" || { echo "download failed: $URL" >&2; exit 1; }
     ARCHIVE="$TMP/bundle.tgz"
@@ -91,18 +96,69 @@ fi
 if [ -z "$SRC" ]; then
     echo ">> Installing from: $ARCHIVE"
     tar xzf "$ARCHIVE" -C "$TMP"
-    SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'vq-monitor-db-go-*' | head -1)"
+    SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'vq-db-*' | head -1)"
 else
     echo ">> Installing from the unpacked bundle: $SRC"
 fi
-[ -f "${SRC:-}/bin/vq-db" ] || { echo "bundle missing bin/vq-db — not a vq-monitor-db-go bundle" >&2; exit 1; }
+[ -f "${SRC:-}/bin/vq-db" ] || { echo "bundle missing bin/vq-db — not a vq-db bundle" >&2; exit 1; }
+[ -f "$SRC/vq-db.service" ] || { echo "bundle has no vq-db.service: a bundle before 2.8.2 — run its own install.sh" >&2; exit 1; }
 
 # 3. Stop a running instance so the binary can be replaced atomically.
 was_active=no
 if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
     was_active=yes
+fi
+
+# 3a. A vq-db.service that is not ours (the old C++ vq-db): stop, disable, and
+#     keep its unit file aside. Ours runs /opt/vq-db/bin/vq-db.
+foreign_unit=""
+frag="$(systemctl show -p FragmentPath --value "$SERVICE" 2>/dev/null || true)"
+for f in "$frag" "$UNIT"; do
+    if [ -n "$f" ] && [ -f "$f" ] && ! grep -q "^ExecStart=$BIN/vq-db " "$f"; then
+        foreign_unit="$f"
+        break
+    fi
+done
+if [ -n "$foreign_unit" ]; then
+    echo ">> Found another vq-db service ($foreign_unit, the old C++ vq-db?): stopping and disabling it ..."
+    systemctl stop "$SERVICE" 2>/dev/null || true
+    systemctl disable "$SERVICE" 2>/dev/null || true
+    mv -f "$foreign_unit" "$foreign_unit.cpp-backup"
+    was_active=no
+elif [ "$was_active" = yes ]; then
     echo ">> Stopping running $SERVICE ..."
     systemctl stop "$SERVICE"
+fi
+
+# 3b. An install from before 2.8.2 (/opt/vq-monitor-db-go): stop it and move its
+#     config, admin password and database here.
+migrated=no
+if [ -d "$OLD_APP" ] || [ -f "/etc/systemd/system/${OLD_SERVICE}.service" ]; then
+    if systemctl is-active --quiet "$OLD_SERVICE" 2>/dev/null || systemctl is-enabled --quiet "$OLD_SERVICE" 2>/dev/null; then
+        was_active=yes
+    fi
+    echo ">> Taking over $OLD_SERVICE ($OLD_APP) ..."
+    systemctl stop "$OLD_SERVICE" 2>/dev/null || true
+    systemctl disable "$OLD_SERVICE" 2>/dev/null || true
+    rm -f "/etc/systemd/system/${OLD_SERVICE}.service"
+    if [ -d "$OLD_APP" ]; then
+        if [ -e "$ETC/vq-monitor.cfg" ]; then
+            echo "   $ETC/vq-monitor.cfg already exists: $OLD_APP left as it is" >&2
+        else
+            mkdir -p "$ETC" "$DATA"
+            for f in vq-monitor.cfg admin-password.txt; do
+                if [ -e "$OLD_APP/etc/$f" ]; then mv "$OLD_APP/etc/$f" "$ETC/$f"; fi
+            done
+            if [ -e "$ETC/vq-monitor.cfg" ]; then sed -i "s|$OLD_APP/|$APP/|g" "$ETC/vq-monitor.cfg"; fi
+            if [ -d "$OLD_APP/data" ]; then
+                find "$OLD_APP/data" -mindepth 1 -maxdepth 1 -exec mv -t "$DATA" {} +
+            fi
+            rm -rf "$OLD_APP/bin" "$OLD_APP/dashboard"
+            rm -f "$OLD_APP/etc/vq-monitor.cfg.sample"
+            rmdir "$OLD_APP/data" "$OLD_APP/etc" "$OLD_APP" 2>/dev/null || true
+            migrated=yes
+        fi
+    fi
 fi
 
 echo ">> Creating directory tree under $APP ..."
@@ -121,7 +177,7 @@ fi
 
 # 6. systemd unit.
 echo ">> Installing systemd unit ..."
-install -m 0644 "$SRC/vq-monitor-db-go.service" "$UNIT"
+install -m 0644 "$SRC/vq-db.service" "$UNIT"
 systemctl daemon-reload
 
 # 7. Config: always refresh the sample; never clobber an existing real config.
@@ -144,27 +200,42 @@ if [ "$fresh_config" = yes ] && grep -q "^    admin-password: *''" "$ETC/vq-moni
     admin_pw_created=yes
 fi
 
-# 8. If it was running before, bring it back on the new version.
+# 8. If it (or the install it took over) was running, bring it back on the new
+#    version.
 if [ "$was_active" = yes ]; then
-    echo ">> Restarting $SERVICE ..."
+    echo ">> Starting $SERVICE ..."
+    if [ "$migrated" = yes ]; then systemctl enable "$SERVICE"; fi
     systemctl start "$SERVICE"
 fi
 
 ver="$( [ -f "$SRC/VERSION" ] && grep -m1 '^version='  "$SRC/VERSION" | cut -d= -f2 || echo '?' )"
 cat <<EOF
 
-vq-monitor-db-go ${ver} installed into ${APP} (dashboard embedded, served at /ui/).
+vq-db ${ver} installed into ${APP} (dashboard embedded, served at /ui/).
   binary:    ${BIN}/vq-db
   config:    ${ETC}/vq-monitor.cfg   (sample: vq-monitor.cfg.sample)
   data:      ${DATA}
-  service:   ${SERVICE}   (runs in parallel with the C++ and Python vq-db)
+  service:   ${SERVICE}
 EOF
+if [ "$migrated" = yes ]; then
+    cat <<EOF
+  Moved the config, admin password and database of ${OLD_SERVICE} from
+        ${OLD_APP} (paths in the config rewritten); ${OLD_SERVICE}.service is gone.
+EOF
+fi
+if [ -n "$foreign_unit" ]; then
+    cat <<EOF
+  The previous vq-db service (${foreign_unit}) is stopped and disabled; its
+        unit file is kept as ${foreign_unit}.cpp-backup. Its config and data
+        were not touched.
+EOF
+fi
 if [ "$fresh_config" = yes ]; then
     cat <<EOF
-  NOTE: a default config was just created. It connects to vq-core on the SAME
-        bus ports as the other builds (9125/9127) but serves its OWN dashboard
-        on port 9146. Edit ${ETC}/vq-monitor.cfg if those defaults clash with
-        your host, then (re)start the service.
+  NOTE: a default config was just created. It connects to vq-core on the
+        default bus ports (9125/9127) and serves the dashboard on port 9146.
+        Edit ${ETC}/vq-monitor.cfg if those do not suit your host, then
+        (re)start the service.
 EOF
 fi
 if [ "$admin_pw_created" = yes ]; then

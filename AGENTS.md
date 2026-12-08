@@ -25,7 +25,7 @@ database, and serves a REST API plus an embedded web dashboard:
 - `scripts/` — all build & deploy scripts. Backend (Go): `build.py` (dev
   binary), `build_bundle.py` (self-contained bundle), `install_bundle.sh` +
   `run_test.sh` (bash, run on the target/inside the bundle), plus
-  `vq-monitor-db-go.service` and `vq-monitor-db-go.cfg.sample`.
+  `vq-db.service` and `vq-db.cfg.sample`.
   `nginx-beta.conf` is the reverse-proxy config. `README.md` covers install
   paths and the config reference.
 
@@ -61,11 +61,14 @@ Deployment (a single static binary — no venv, no wheels):
 - **Bundle (recommended)** — `scripts/build_bundle.py` compiles the binary
   (dashboard embedded via `go:embed`) and packs it with `install.sh` +
   `run_test.sh` + systemd unit + config sample into
-  `backend-go/dist/vq-monitor-db-go-<version>-<os>-<arch>.tgz`. On the target,
-  `scripts/install_bundle.sh` (shipped as `install.sh`) unpacks it under
-  `/opt/vq-monitor-db-go` and registers the `vq-monitor-db-go` systemd unit
-  (dashboard port **9146**), running in parallel with any earlier C++/Python
-  build on the same vq-core bus ports.
+  `backend-go/dist/vq-db-<version>-<os>-<arch>.tgz` (and, with `dpkg-deb`,
+  `vq-db_<version>_<arch>.deb`). On the target, `scripts/install_bundle.sh`
+  (shipped as `install.sh`) unpacks it under `/opt/vq-db` and registers the
+  `vq-db` systemd unit (dashboard port **9146**, kept from the side-by-side
+  days so existing links keep working). Both take over an install from before
+  2.8.2 (`vq-monitor-db-go`, `/opt/vq-monitor-db-go`: config, admin password
+  and database moved, paths rewritten) and stop / disable a foreign
+  `vq-db.service` (the old C++ build, unit kept as `.cpp-backup`).
 - **In-place test** — unpack a bundle and run its `./run_test.sh`: it
   generates a local `run_test.cfg` with a throwaway SQLite DB under
   `./.run_test/`, and serves on `:9156` (override with `DASH_PORT=`). No
@@ -268,8 +271,8 @@ Config is the shared `vq-monitor.cfg` YAML (same file vq-core reads); only the
 `logging`, `server.instance`, `server.zeromq-*`, `server.track-resync-interval`,
 `server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `webhooks`, `dashboard` (incl. `admin-password`, `public-url`), and `database`
 blocks are used (`internal/config/config.go`). Defaults: PUB bus 9125, control
-9127, dashboard 9126 (the Go bundle sample uses 9146 to coexist with earlier
-builds). The `dashboard` block also carries quality tuning: `good-mos-threshold`
+9127, dashboard 9126 (the bundle's sample config uses 9146, the port installs
+have always had). The `dashboard` block also carries quality tuning: `good-mos-threshold`
 (3.6) and `silence-ratio-threshold` (0.8), and `sevana-mos` (`auto`/`on`/`off`):
 `auto` hides every Sevana MOS / PVQA figure in the UI once vq-core reports a
 build without PVQA (version "... (no PVQA)"); the JSON API is unaffected. The `database` block supports opt-in

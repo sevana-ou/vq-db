@@ -37,14 +37,14 @@ Open `http://<host>:9126/ui/`; the port is `dashboard.port` in the config.
 `vq-db` reads the same `vq-monitor.cfg` YAML file as `vq-core`. It uses only
 the `logging`, `server.*` (instance, ZeroMQ ports, resync/ghost timeouts),
 `dashboard` and `database` blocks. See
-[`scripts/vq-monitor-db-go.cfg.sample`](scripts/vq-monitor-db-go.cfg.sample)
+[`scripts/vq-db.cfg.sample`](scripts/vq-db.cfg.sample)
 for an annotated example.
 
 ### Try a release bundle without installing
 
 ```sh
-scripts/build_bundle.py                 # -> backend-go/dist/vq-monitor-db-go-<ver>-<os>-<arch>.tgz
-tar xzf backend-go/dist/vq-monitor-db-go-*.tgz && cd vq-monitor-db-go-*/
+scripts/build_bundle.py                 # -> backend-go/dist/vq-db-<ver>-<os>-<arch>.tgz
+tar xzf backend-go/dist/vq-db-*.tgz && cd vq-db-*/
 ./run_test.sh                           # dashboard + API on :9156, throwaway SQLite DB
 ```
 
@@ -60,9 +60,15 @@ Debian/Ubuntu there is also a package, `vq-db_<version>_amd64.deb`
 (`sudo apt install ./vq-db_<version>_amd64.deb`). From a bundle:
 
 ```sh
-sudo ./install.sh                       # from the bundle; installs to /opt/vq-monitor-db-go
-sudo systemctl enable --now vq-monitor-db-go
+sudo ./install.sh                       # from the bundle; installs to /opt/vq-db
+sudo systemctl enable --now vq-db
 ```
+
+Before 2.8.2 the service was `vq-monitor-db-go` under `/opt/vq-monitor-db-go`.
+`install.sh` and the `.deb` take such an install over: they move its config,
+admin password and database to `/opt/vq-db`, remove the old unit, and start
+`vq-db` if the old service ran. An old C++ `vq-db.service` is stopped and
+disabled, its unit file kept as `<unit>.cpp-backup`.
 
 A distroless `Dockerfile` is included in `backend-go/`.
 
