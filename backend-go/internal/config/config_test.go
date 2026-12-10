@@ -2,6 +2,7 @@ package config
 
 import (
 	"gopkg.in/yaml.v3"
+	"strings"
 
 	"os"
 	"path/filepath"
@@ -426,5 +427,45 @@ func TestIndexingMode(t *testing.T) {
 		if cfg.Indexing != c.want {
 			t.Errorf("%q: Indexing = %q, want %q", c.yaml, cfg.Indexing, c.want)
 		}
+	}
+}
+
+func TestLoadReportsTabIndentation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "vq-monitor.cfg")
+	cfg := "server:\n  instance: a\n\tzeromq-pub: 9125\ndatabase:\n \t connection: \"db=:memory:\"\n\t# comment\n"
+	if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(p)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	msg := err.Error()
+	for _, want := range []string{p, "tab character in indentation", "lines 3, 5, 6"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q lacks %q", msg, want)
+		}
+	}
+}
+
+func TestLoadAcceptsTabsOutsideIndentation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "vq-monitor.cfg")
+	cfg := "server:\n  instance:\t\"a\tb\"\n  port: 1\t# comment after a tab\n"
+	if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+}
+
+func TestLoadOtherYAMLErrorNamesFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "vq-monitor.cfg")
+	if err := os.WriteFile(p, []byte("server: [unclosed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(p)
+	if err == nil || !strings.Contains(err.Error(), p+": invalid YAML:") {
+		t.Fatalf("err = %v", err)
 	}
 }

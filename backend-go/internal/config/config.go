@@ -361,9 +361,55 @@ func Load(path string) (*Config, error) {
 	}
 	var doc any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, err
+		return nil, yamlError(path, data, err)
 	}
 	return parse(doc), nil
+}
+
+// yamlError turns a YAML parse failure into a message a person can act on.
+// The usual cause in hand-edited configs is a tab in the indentation, which
+// YAML forbids and yaml.v3 reports only as "found character that cannot
+// start any token". The scan runs only once parsing has failed, so a valid
+// file with a tab inside a quoted value or block scalar is never rejected.
+func yamlError(path string, data []byte, err error) error {
+	if lines := tabIndentedLines(data); len(lines) > 0 {
+		const maxShown = 10
+		shown := lines
+		more := ""
+		if len(shown) > maxShown {
+			shown = shown[:maxShown]
+			more = fmt.Sprintf(" (and %d more)", len(lines)-maxShown)
+		}
+		nums := make([]string, len(shown))
+		for i, n := range shown {
+			nums[i] = strconv.Itoa(n)
+		}
+		word := "line"
+		if len(lines) > 1 {
+			word = "lines"
+		}
+		return fmt.Errorf("%s: tab character in indentation on %s %s%s; YAML allows only spaces for indentation, replace the tabs with spaces",
+			path, word, strings.Join(nums, ", "), more)
+	}
+	return fmt.Errorf("%s: invalid YAML: %w", path, err)
+}
+
+// tabIndentedLines returns the 1-based numbers of the lines whose leading
+// whitespace contains a tab. Blank lines are skipped; comment lines are not,
+// yaml.v3 rejects a tab-indented comment too.
+func tabIndentedLines(data []byte) []int {
+	var out []int
+	for i, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		rest := strings.TrimLeft(line, " \t")
+		if rest == "" {
+			continue
+		}
+		if strings.Contains(line[:len(line)-len(rest)], "\t") {
+			out = append(out, i+1)
+		}
+	}
+	return out
 }
 
 // LoadDetectorThresholds reads the Detector list of a pvqa.cfg and returns each
@@ -378,7 +424,7 @@ func LoadDetectorThresholds(path string) (pvqa.Thresholds, error) {
 		Detector []map[string]any `yaml:"Detector"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, yamlError(path, data, err)
 	}
 	out := pvqa.Thresholds{}
 	for _, d := range doc.Detector {
