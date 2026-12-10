@@ -1,7 +1,6 @@
 package db
 
 import (
-	"encoding/base64"
 	"testing"
 
 	"github.com/sevana-ou/vq-db/internal/model"
@@ -162,11 +161,11 @@ func TestAudioStoredWhenStreamMapped(t *testing.T) {
 	w := newTestWriter(t)
 	w.OpenStream(sid("lnk-1", 0x1234))
 	w.AddAudio(model.StreamAudio{StreamID: sid("lnk-1", 0x1234), Wav: []byte("RIFFdata"), StartMs: 1, FinishMs: 2})
-	var wav string
-	w.conn.QueryRow("SELECT audio_wav FROM rtpmon_audio").Scan(&wav)
-	decoded, _ := base64.StdEncoding.DecodeString(wav)
-	if string(decoded) != "RIFFdata" {
-		t.Errorf("got %q", decoded)
+	var kind string
+	var wav []byte
+	w.conn.QueryRow("SELECT typeof(audio_wav), audio_wav FROM rtpmon_audio").Scan(&kind, &wav)
+	if kind != "blob" || string(wav) != "RIFFdata" {
+		t.Errorf("got %s %q, want the raw WAV as a blob", kind, wav)
 	}
 }
 

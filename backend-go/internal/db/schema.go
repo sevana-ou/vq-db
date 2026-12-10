@@ -107,7 +107,7 @@ var createTableStmts = []string{
 		stream_id INTEGER NOT NULL,
 		start_timestamp INTEGER NOT NULL,
 		end_timestamp INTEGER NOT NULL,
-		audio_wav TEXT NOT NULL
+		audio_wav BLOB NOT NULL
 	)`,
 }
 

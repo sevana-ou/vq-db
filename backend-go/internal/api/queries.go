@@ -2,7 +2,6 @@ package api
 
 import (
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"time"
@@ -366,7 +365,6 @@ func normalizeSipRows(rows []Row) []Row {
 	return rows
 }
 
-// GetStreamAudioChunks returns base64-decoded WAV chunks for a stream.
 // StreamsWithAudio tells which of the given streams (link ids) have stored audio.
 func StreamsWithAudio(db *sql.DB, linkIDs []string) (map[string]bool, error) {
 	out := map[string]bool{}
@@ -389,6 +387,7 @@ func StreamsWithAudio(db *sql.DB, linkIDs []string) (map[string]bool, error) {
 	return out, nil
 }
 
+// GetStreamAudioChunks returns a stream's stored WAV chunks, in capture order.
 func GetStreamAudioChunks(db *sql.DB, linkID string) ([][]byte, error) {
 	query := "select rtpmon_audio.audio_wav from rtpmon_audio" +
 		" inner join rtpmon_streams on rtpmon_streams.stream_id = rtpmon_audio.stream_id" +
@@ -401,18 +400,13 @@ func GetStreamAudioChunks(db *sql.DB, linkID string) ([][]byte, error) {
 	defer rows.Close()
 	var out [][]byte
 	for rows.Next() {
-		var encoded sql.NullString
-		if err := rows.Scan(&encoded); err != nil {
+		var stored any
+		if err := rows.Scan(&stored); err != nil {
 			return nil, err
 		}
-		if !encoded.Valid || encoded.String == "" {
-			continue
+		if wav := storedWav(stored); wav != nil {
+			out = append(out, wav)
 		}
-		decoded, err := base64.StdEncoding.DecodeString(encoded.String)
-		if err != nil {
-			continue
-		}
-		out = append(out, decoded)
 	}
 	return out, rows.Err()
 }

@@ -143,7 +143,9 @@ construction (the writer lives on the bus goroutine).
   `tracked` for tracked calls only) and the stream got an audio decoder (SIP
   track list / `max-streams-audio`) — vq-db has no switch of its own.
   `translate` → `ingest.Pipeline` → `Writer.AddAudio` stores one
-  `rtpmon_audio` row per chunk (base64 text in `audio_wav`), matched by stream
+  `rtpmon_audio` row per chunk (the raw WAV as a BLOB in `audio_wav`; rows
+  written by earlier builds hold base64 text, which the readers still decode
+  via `api.storedWav` until `audio-lifetime` purges them), matched by stream
   id, then by endpoint; a chunk for a stream with no row yet, or with an empty
   WAV, is **dropped silently** (no log line). `GET /audio?link_id=` joins the
   chunks with `ConcatWav` (`wav.go`; 404 when nothing is stored) and feeds the

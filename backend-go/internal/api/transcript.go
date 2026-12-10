@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -210,12 +209,12 @@ func GetStreamAudioByID(db *sql.DB, streamID int64) ([]AudioChunk, error) {
 	var out []AudioChunk
 	for rows.Next() {
 		var start, end int64
-		var encoded sql.NullString
-		if err := rows.Scan(&start, &end, &encoded); err != nil {
+		var stored any
+		if err := rows.Scan(&start, &end, &stored); err != nil {
 			return nil, err
 		}
-		wav, err := base64.StdEncoding.DecodeString(encoded.String)
-		if err != nil || len(wav) == 0 {
+		wav := storedWav(stored)
+		if wav == nil {
 			continue
 		}
 		out = append(out, AudioChunk{StartMs: start, EndMs: end, Wav: wav})

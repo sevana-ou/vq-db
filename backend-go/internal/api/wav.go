@@ -3,8 +3,30 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 )
+
+// storedWav turns an rtpmon_audio.audio_wav value into WAV bytes. Chunks are
+// stored as BLOBs ([]byte); rows from older builds hold base64 text (string)
+// and are decoded until audio-lifetime purges them. Nil when there is nothing
+// usable.
+func storedWav(v any) []byte {
+	switch x := v.(type) {
+	case []byte:
+		if len(x) == 0 {
+			return nil
+		}
+		return x
+	case string:
+		wav, err := base64.StdEncoding.DecodeString(x)
+		if err != nil || len(wav) == 0 {
+			return nil
+		}
+		return wav
+	}
+	return nil
+}
 
 const wavHeaderSize = 44
 

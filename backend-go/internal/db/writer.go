@@ -2,7 +2,6 @@ package db
 
 import (
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -195,7 +194,8 @@ func (w *Writer) AddFinal(report model.StreamReport) error {
 	return nil
 }
 
-// AddAudio stores a base64-encoded WAV chunk, matched by stream id then by
+// AddAudio stores a WAV chunk as a BLOB (rows from older builds hold base64
+// text; readers accept both, see api.storedWav), matched by stream id then by
 // endpoint (nil-uuid interval audio); dropped silently if the stream row is
 // not created yet.
 func (w *Writer) AddAudio(audio model.StreamAudio) error {
@@ -209,10 +209,9 @@ func (w *Writer) AddAudio(audio model.StreamAudio) error {
 	if !ok {
 		return nil // stream row not created yet -> drop silently (matches C++)
 	}
-	encoded := base64.StdEncoding.EncodeToString(audio.Wav)
 	_, err := w.exec(
 		`INSERT INTO rtpmon_audio (stream_id, start_timestamp, end_timestamp, audio_wav) VALUES (?, ?, ?, ?)`,
-		dbID, audio.StartMs, audio.FinishMs, encoded,
+		dbID, audio.StartMs, audio.FinishMs, audio.Wav,
 	)
 	return err
 }

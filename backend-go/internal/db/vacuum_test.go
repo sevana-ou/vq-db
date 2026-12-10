@@ -28,7 +28,7 @@ func fillAudio(t *testing.T, w *Writer, n int) {
 	if err := w.AddFinal(model.StreamReport{StreamID: id, EndMs: 1, SevanaMOS: fptr(4), FullReport: true}); err != nil {
 		t.Fatal(err)
 	}
-	wav := []byte(strings.Repeat("w", 12_000)) // base64 makes it 16 KB
+	wav := []byte(strings.Repeat("w", 16_000)) // 16 KB a row
 	for i := range n {
 		if err := w.AddAudio(model.StreamAudio{StreamID: id, Wav: wav, StartMs: int64(i), FinishMs: int64(i + 1)}); err != nil {
 			t.Fatal(err)

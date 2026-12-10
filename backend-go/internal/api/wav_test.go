@@ -74,3 +74,17 @@ func TestRateTakenFromFirstChunk(t *testing.T) {
 		t.Errorf("pcm = %q", out[44:])
 	}
 }
+
+func TestStoredWav(t *testing.T) {
+	if got := storedWav([]byte("RIFF")); string(got) != "RIFF" {
+		t.Errorf("blob: %q", got)
+	}
+	if got := storedWav("UklGRg=="); string(got) != "RIFF" {
+		t.Errorf("base64 text: %q", got)
+	}
+	for _, v := range []any{nil, []byte{}, "", "!!!not-base64", int64(3)} {
+		if got := storedWav(v); got != nil {
+			t.Errorf("storedWav(%#v) = %q, want nil", v, got)
+		}
+	}
+}

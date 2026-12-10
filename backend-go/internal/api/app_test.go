@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -294,5 +296,47 @@ func TestCallAudioEndpoint(t *testing.T) {
 	app.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != "RIFF" {
 		t.Errorf("range request: code %d, body %q", rec.Code, rec.Body.String())
+	}
+}
+
+// Rows from older builds hold base64 text; newer ones a BLOB. Every reader
+// takes both, in one stream.
+func TestAudioReadersAcceptLegacyBase64(t *testing.T) {
+	app := seededApp(t)
+	sid := model.MediaStreamId{SrcIP: "10.0.0.1", SrcPort: 5004, DstIP: "10.0.0.2", DstPort: 5060, SSRC: 0x1234, LinkID: "lnk-1"}
+	w := db.NewWriter(app.deps.DB, "agent_1", "First")
+	w.OpenStream(sid)
+	w.AddInterval(model.StreamReport{StreamID: sid, StartMs: 1000, EndMs: 3000, SipCallID: "c1"})
+	if err := w.AddAudio(model.StreamAudio{StreamID: sid, Wav: wavOf(8000, 8000, 77), StartMs: 2000, FinishMs: 3000}); err != nil {
+		t.Fatal(err)
+	}
+	var streamID int64
+	if err := app.deps.DB.QueryRow("select stream_id from rtpmon_audio").Scan(&streamID); err != nil {
+		t.Fatal(err)
+	}
+	legacy := base64.StdEncoding.EncodeToString(wavOf(8000, 8000, 55))
+	if _, err := app.deps.DB.Exec("insert into rtpmon_audio (stream_id, start_timestamp, end_timestamp, audio_wav) values (?, 1000, 2000, ?)", streamID, legacy); err != nil {
+		t.Fatal(err)
+	}
+
+	chunks, err := GetStreamAudioChunks(app.deps.DB, "lnk-1")
+	if err != nil || len(chunks) != 2 || len(chunks[0]) != 44+16000 || len(chunks[1]) != 44+16000 {
+		t.Fatalf("GetStreamAudioChunks: %d chunks, err %v", len(chunks), err)
+	}
+	if binary.LittleEndian.Uint16(chunks[0][44:]) != 55 || binary.LittleEndian.Uint16(chunks[1][44:]) != 77 {
+		t.Error("chunks out of order or not decoded")
+	}
+	byID, err := GetStreamAudioByID(app.deps.DB, streamID)
+	if err != nil || len(byID) != 2 {
+		t.Errorf("GetStreamAudioByID: %d chunks, err %v", len(byID), err)
+	}
+	call, err := GetCallAudioChunks(app.deps.DB, "c1")
+	if err != nil || len(call) != 1 || len(call[0]) != 2 {
+		t.Errorf("GetCallAudioChunks: %v, err %v", call, err)
+	}
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/audio?link_id=lnk-1", nil))
+	if rec.Code != 200 || rec.Body.Len() != 44+32000 {
+		t.Errorf("/audio: code %d, %d bytes", rec.Code, rec.Body.Len())
 	}
 }

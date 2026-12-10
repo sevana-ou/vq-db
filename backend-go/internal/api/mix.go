@@ -2,7 +2,6 @@ package api
 
 import (
 	"database/sql"
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
 )
@@ -238,12 +237,12 @@ func GetCallAudioChunks(db *sql.DB, callID string) ([][]AudioChunk, error) {
 	last := int64(-1)
 	for rows.Next() {
 		var id, start, end int64
-		var encoded sql.NullString
-		if err := rows.Scan(&id, &start, &end, &encoded); err != nil {
+		var stored any
+		if err := rows.Scan(&id, &start, &end, &stored); err != nil {
 			return nil, err
 		}
-		wav, err := base64.StdEncoding.DecodeString(encoded.String)
-		if err != nil || len(wav) == 0 {
+		wav := storedWav(stored)
+		if wav == nil {
 			continue
 		}
 		if id != last {
