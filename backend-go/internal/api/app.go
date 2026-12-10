@@ -77,7 +77,12 @@ type Deps struct {
 	// TurnTaking is the live turn-taking cache (state.TurnTakingCache) that
 	// GET /agent_detection reads first. May be nil: the database is used.
 	TurnTaking TurnTakingLive
-	StaticDir  string
+	// Indexing is dashboard.indexing: "about" lets search engines index the
+	// public capabilities page (AboutPath), "off" nothing. "" = "about".
+	Indexing string
+	// PublicURL is dashboard.public-url: the about page's canonical address.
+	PublicURL string
+	StaticDir string
 	// UI is the embedded dashboard handler (internal/web). When set it owns
 	// /ui/... and the root redirect, and StaticDir is not served.
 	UI http.Handler
@@ -114,6 +119,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /track/add", func(w http.ResponseWriter, r *http.Request) { a.track(w, r, bus.TrackAdd, true) })
 	mux.HandleFunc("GET /track/remove", func(w http.ResponseWriter, r *http.Request) { a.track(w, r, bus.TrackRemove, true) })
 	mux.HandleFunc("GET /track/replace", func(w http.ResponseWriter, r *http.Request) { a.track(w, r, bus.TrackReplace, false) })
+	mux.HandleFunc("GET /robots.txt", a.robotsTxt)
 	if a.deps.UI != nil {
 		mux.Handle("GET /ui/", a.deps.UI)
 		mux.Handle("POST /ui/", a.deps.UI)
@@ -121,7 +127,7 @@ func (a *App) Handler() http.Handler {
 	} else if a.deps.StaticDir != "" {
 		mux.HandleFunc("GET /", a.serveStatic)
 	}
-	return mux
+	return a.noIndex(mux)
 }
 
 // redirectToUI sends "/" to the embedded dashboard, honoring a reverse-proxy

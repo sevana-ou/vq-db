@@ -675,3 +675,54 @@ func TestProblemCallsButton(t *testing.T) {
 		t.Errorf("Sevana hidden, filter still uses it: %s", f)
 	}
 }
+
+func TestAboutPage(t *testing.T) {
+	app := seededApp(t)
+	app.deps.PublicURL = "https://vq.example.com/"
+	code, body := get(t, app, "/ui/about", nil)
+	if code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	for _, want := range []string{
+		"Voice-agent detection", "Call quality estimation", "Investigation", "Sevana MOS (PVQA)",
+		`<meta name="description" content="Passive VoIP monitoring`,
+		`<link rel="canonical" href="https://vq.example.com/ui/about">`,
+		`<script type="application/ld+json">{"@context":"https://schema.org"`,
+		`"@type":"SoftwareApplication"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("about page missing %q", want)
+		}
+	}
+	if strings.Contains(body, `name="robots"`) {
+		t.Error("indexable about page carries a robots meta tag")
+	}
+
+	app.deps.Indexing = "off"
+	app.deps.SevanaMos = "off"
+	_, body = get(t, app, "/ui/about", nil)
+	if !strings.Contains(body, `<meta name="robots" content="noindex, nofollow, noarchive">`) {
+		t.Error("indexing off: about page lacks noindex")
+	}
+	if strings.Contains(body, "Sevana MOS") || strings.Contains(body, "Synthetic speech") {
+		t.Error("no-PVQA about page claims PVQA features")
+	}
+}
+
+// Every other page says noindex and links the VQ mark (an image with alt
+// text) to the about page.
+func TestPagesNoIndexAndBrandLink(t *testing.T) {
+	app := seededApp(t)
+	for _, path := range []string{"/ui/summary", "/ui/streams", "/ui/sip-calls", "/ui/admin/login"} {
+		_, body := get(t, app, path, map[string]string{"X-Forwarded-Prefix": "/vq"})
+		if !strings.Contains(body, `<meta name="robots" content="noindex, nofollow, noarchive">`) {
+			t.Errorf("%s: no robots meta", path)
+		}
+		if !strings.Contains(body, `<a class="brand" href="/vq/ui/about"`) || !strings.Contains(body, `src="/vq/ui/static/vq-mark.svg"`) || !strings.Contains(body, `alt="Sevana VQ monitor: VoIP call quality estimation`) {
+			t.Errorf("%s: brand mark not linked to the about page", path)
+		}
+	}
+	if code, _ := get(t, app, "/ui/static/vq-mark.svg", nil); code != 200 {
+		t.Errorf("vq-mark.svg: %d", code)
+	}
+}

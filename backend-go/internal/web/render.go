@@ -28,7 +28,10 @@ type pageData struct {
 	Version string
 	Sevana  bool // show Sevana MOS figures (App.showSevana)
 	Admin   bool // logged in to the admin part
-	Data    any
+	// Indexable: search engines may index this page (the about page with
+	// dashboard.indexing "about"); every other page says noindex.
+	Indexable bool
+	Data      any
 }
 
 // SelfURL is the current URL (prefix + path + query) — the htmx poll target.
@@ -40,7 +43,7 @@ var templates = func() map[string]*template.Template {
 	pages := []string{
 		"summary.html", "core.html", "streams.html", "stream_detail.html",
 		"sip_calls.html", "sip_call_detail.html", "chunk_detail.html",
-		"alarms.html", "admin_transcriber.html", "admin_filter.html", "admin_track.html", "admin_webhooks.html", "admin_webhook_edit.html", "login.html",
+		"alarms.html", "admin_transcriber.html", "admin_filter.html", "admin_track.html", "admin_webhooks.html", "admin_webhook_edit.html", "login.html", "about.html",
 	}
 	out := make(map[string]*template.Template, len(pages))
 	for _, p := range pages {

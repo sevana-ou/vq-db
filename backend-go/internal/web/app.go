@@ -39,6 +39,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /ui/sip-call/{id}", a.sipCallDetailPage)
 	mux.HandleFunc("GET /ui/chunk/{id}/{ts}", a.chunkDetailPage)
 	mux.HandleFunc("GET /ui/alarms", a.alarmsPage)
+	mux.HandleFunc("GET "+api.AboutPath, a.aboutPage)
 	// the admin panel (admin.go): every route behind adminGate
 	mux.Handle("/ui/admin/", a.adminRoutes())
 	// pages that moved there

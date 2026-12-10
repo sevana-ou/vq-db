@@ -1,0 +1,70 @@
+{{/* The public capabilities page (/ui/about): static text drawn from the
+   docs, the one page search engines may index (dashboard.indexing "about").
+   Shown to everyone as it is — never vary it by User-Agent. */}}
+{{define "head"}}{{with .Data}}
+<meta name="description" content="{{.Description}}">
+{{if .Canonical}}<link rel="canonical" href="{{.Canonical}}">
+<meta property="og:url" content="{{.Canonical}}">
+{{end}}<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sevana VQ monitor">
+<meta property="og:title" content="Sevana VQ monitor: call quality monitoring and voice-agent detection">
+<meta property="og:description" content="{{.Description}}">
+<script type="application/ld+json">{{.JSONLD}}</script>
+{{end}}{{end}}
+
+{{define "content"}}
+{{$base := .Base}}
+<article class="about">
+<div class="page-head">
+  <h1>Sevana VQ monitor</h1>
+</div>
+<p class="lede">Passive VoIP monitoring. Sevana VQ monitor measures every RTP stream and SIP call its probes see,
+  stores the results and makes them searchable: {{if .Sevana}}network and speech quality{{else}}network quality{{end}},
+  call-level problems, voice-agent detection, call recordings and transcripts.</p>
+
+<div class="about-grid">
+<section class="card">
+  <h2>Call quality estimation</h2>
+  <ul>
+    <li><strong>Network MOS and R-factor</strong> for every stream, with jitter and packet loss, per interval and for the whole stream.</li>
+    {{if .Sevana}}<li><strong>Sevana MOS (PVQA)</strong>: speech quality measured from the decoded audio, with a per-interval detector report that says what degraded it.</li>
+    {{end}}<li><strong>Silence</strong>: AMR/EVS DTX/SID statistics{{if .Sevana}} and silent-audio detection{{end}} flag streams that carry no speech.</li>
+    <li><strong>Call health</strong>: one-way audio, asymmetries between the directions, late media and one-sided silence, flagged per SIP call.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Voice-agent detection</h2>
+  <ul>
+    <li><strong>Turn taking</strong>: how each party of a SIP call replies to the other (reply gaps, overlaps, back-channels, barge-in) gives a 0–1 score of how likely it is an automated voice agent.</li>
+    <li><strong>Live verdict by Call-ID</strong>: <code>agent</code>, <code>human</code>, <code>uncertain</code> or <code>unknown</code> while the call runs, from <code>GET /agent_detection</code>. A PBX such as Asterisk can branch on it with <code>CURL()</code>.</li>
+    {{if .Sevana}}<li><strong>Synthetic speech score</strong> per decoded stream: how likely the speech is synthetic.</li>
+    {{end}}<li>Webhooks send each change of the estimate as it happens.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Investigation</h2>
+  <ul>
+    <li><strong>Streams and SIP calls</strong>, live and stored, searchable with a filter language over every measured field, and exportable as CSV.</li>
+    <li><strong>Stream history</strong>: interval-by-interval figures down to a single report.</li>
+    <li><strong>Call recording</strong>: the decoded audio of a call's streams on one timeline, mono or one party per channel.</li>
+    <li><strong>Transcripts</strong> through an OpenAI-compatible speech-to-text service: self-hosted (NVIDIA Parakeet) so the audio stays on your hosts, or a cloud provider.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Alerting and integration</h2>
+  <ul>
+    <li><strong>Threshold alarms</strong> on MOS, silent streams, call health, voice agents and capture drops, notifying a shell command or a webhook.</li>
+    <li><strong>Webhooks</strong> for call and stream events, filtered by caller, callee or Call-ID.</li>
+    <li>A <strong>REST API</strong> for everything the dashboard shows.</li>
+    <li>One static Linux binary with the dashboard built in; SQLite storage with bounded retention.</li>
+  </ul>
+</section>
+</div>
+
+<p class="muted note">The voice-agent and synthetic-speech estimates are cues for trends, alarms and triage, not verdicts on a single call.</p>
+<p><a href="{{$base}}/ui/summary">Open the dashboard →</a></p>
+</article>
+{{end}}

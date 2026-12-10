@@ -945,6 +945,22 @@ database:
 
 Clients that need long-term history should export it (the CSV download on `/stats`) before it ages out, or run with the lifetimes set to `0`.
 
+## Search engines
+
+The dashboard and the API hold call data, so search engines are kept out of them. Only the public capabilities page, `/ui/about` (linked from the VQ mark at the top of the sidebar), may be indexed: a static page describing call-quality estimation, voice-agent detection and investigation, with a meta description, Open Graph tags and a schema.org `SoftwareApplication` JSON-LD block. It is the same for every visitor, crawler or not.
+
+```yaml
+dashboard:
+  indexing:   about                    # about (default) | off
+  public-url: https://vq.example.com   # optional: the about page's canonical address
+```
+
+- **`X-Robots-Tag: noindex, nofollow, noarchive`** on every answer: the dashboard pages, the JSON endpoints, audio, CSV, redirects and `404`s. Only `/ui/about` goes without it, and only with `indexing: about`. Dashboard pages also carry the same `<meta name="robots">`, for proxies that drop the header.
+- **`GET /robots.txt`** (`text/plain`): with `about`, `Allow` for `/ui/about` and `/ui/static/` (the page's CSS and the VQ mark) and `Disallow: /` for the rest; with `off`, `Disallow: /` only. Under a reverse proxy it honours `X-Forwarded-Prefix`, but crawlers read `robots.txt` only at the host root, so behind a prefix the header is what counts.
+- `indexing: off` makes the about page noindex too.
+
+None of this is access control: crawlers may ignore it. Keep a dashboard that should not be public behind the reverse proxy's authentication.
+
 ## Static dashboard
 
 If `dashboard.root` is configured in the YAML, any request that does not match one of the endpoints above and that resolves to an existing file under that directory is served as a static asset. A request for the root path (`/`) returns `index.html`. This is the mechanism the bundled web dashboard uses.

@@ -94,6 +94,11 @@ type Config struct {
 	// PublicURL (dashboard.public-url) is the dashboard's address as webhook
 	// receivers reach it; payloads then link to the stream and call pages.
 	PublicURL string
+	// Indexing (dashboard.indexing) is what search engines may index:
+	// "about" (default: only the public /ui/about capabilities page) or
+	// "off" (nothing). Every other page and API answer always carries
+	// X-Robots-Tag: noindex.
+	Indexing string
 
 	// Logging
 	LogLevel   string
@@ -123,6 +128,7 @@ func defaults() Config {
 		GoodMosThreshold:      3.6,
 		SilenceRatioThreshold: 0.8,
 		SevanaMos:             "auto",
+		Indexing:              "about",
 		LogLevel:              "info",
 		Transcriber: TranscriberConfig{
 			URL:          DefaultTranscriberURL,
@@ -304,6 +310,16 @@ func sevanaMosMode(v any) string {
 	return "auto"
 }
 
+// indexingMode normalises dashboard.indexing to "about" or "off". YAML
+// booleans and no/none work too; anything else means "about".
+func indexingMode(v any) string {
+	switch strings.ToLower(strings.TrimSpace(asString(v))) {
+	case "off", "false", "no", "none":
+		return "off"
+	}
+	return "about"
+}
+
 func asBool(v any, def bool) bool {
 	switch t := v.(type) {
 	case nil:
@@ -435,6 +451,7 @@ func parse(doc any) *Config {
 	parseTranscriber(&cfg.Transcriber, nestedGet(doc, "transcriber"))
 	parseWebhooks(&cfg.Webhooks, nestedGet(doc, "webhooks"))
 	cfg.PublicURL = strings.TrimSpace(asString(nestedGet(doc, "dashboard", "public-url")))
+	cfg.Indexing = indexingMode(nestedGet(doc, "dashboard", "indexing"))
 
 	if v := nestedGet(doc, "logging", "level"); v != nil {
 		cfg.LogLevel = asString(v)

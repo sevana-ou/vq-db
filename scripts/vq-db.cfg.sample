@@ -51,6 +51,12 @@ dashboard:
     # The dashboard's address as webhook receivers reach it (optional): webhook
     # payloads then link to the stream and call pages.
     #public-url:        https://vq.example.com
+    # What search engines may index. "about" (default): only the public
+    # capabilities page /ui/about, the VQ mark's link (its canonical address is
+    # public-url + /ui/about). "off": nothing. Every other page and API answer
+    # always says noindex (X-Robots-Tag), and /robots.txt follows this setting.
+    # This keeps out well-behaved crawlers only: it does not protect the data.
+    indexing:           about
 
 # The pvqa.cfg vq-core analyses with (the same key vq-core reads). vq-db takes
 # each detector's IntThresh from it to decide when the detector counts as

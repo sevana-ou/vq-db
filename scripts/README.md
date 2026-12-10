@@ -92,6 +92,7 @@ dashboard:
   max-streams: 40
   good-mos-threshold: 3.6
   sevana-mos: auto             # Sevana MOS (PVQA) figures in the UI: auto | on | off
+  indexing: about              # search engines: about (only /ui/about) | off (nothing)
 pvqa:
   config: /opt/vq-monitor/pvqa.cfg   # detector IntThresh values for the detector counters
 database:

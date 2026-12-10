@@ -267,7 +267,7 @@ construction (the writer lives on the bus goroutine).
 
 Config is the shared `vq-monitor.cfg` YAML (same file vq-core reads); only the
 `logging`, `server.instance`, `server.zeromq-*`, `server.track-resync-interval`,
-`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `webhooks`, `dashboard` (incl. `admin-password`, `public-url`), and `database`
+`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `webhooks`, `dashboard` (incl. `admin-password`, `public-url`, `indexing`), and `database`
 blocks are used (`internal/config/config.go`). Defaults: PUB bus 9125, control
 9127, dashboard 9126 (the bundle's sample config uses 9146, the port installs
 have always had). The `dashboard` block also carries quality tuning: `good-mos-threshold`
@@ -313,7 +313,8 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
   shell); assets in `static/` (`htmx.min.js`, `app.css`, `app.js`).
 - **Routes** (all under `/ui/`, `GET` unless noted): `summary` (landing, via
   `/ui/{$}` redirect), `core`, `streams`, `stream/{id}`, `sip-calls`,
-  `sip-call/{id}`, `chunk/{id}/{ts}`, `alarms`, and the admin panel
+  `sip-call/{id}`, `chunk/{id}/{ts}`, `alarms`, `about` (public capabilities
+  page, `web/about.go`), and the admin panel
   `admin/` (`transcriber`, `filter`, `track`, `webhooks`, `webhooks/edit`,
   `login`, with POSTs `transcriber/save|reset|test`, `filter/add|remove|clear`,
   `track/add|remove|clear`, `webhooks/save|delete|toggle|test|reset`,
@@ -324,6 +325,17 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
   auto-refresh are `hx-get` swaps, not a client framework. The two stream cards
   on `/ui/streams` keep independent list state via `a_`/`f_`-prefixed query
   params (`streamsQuery` in `views.go`) — active vs finished.
+
+- **Search engines** (`api/robots.go`, `dashboard.indexing`: `about` default |
+  `off`): the API handler wraps the whole mux so every answer carries
+  `X-Robots-Tag: noindex` except `/ui/about` (`api.AboutPath`) while indexing
+  is `about`; `GET /robots.txt` follows the same setting; `layout.html` adds a
+  robots meta unless `pageData.Indexable`. The VQ mark (`static/vq-mark.svg`,
+  descriptive `alt`) links to the about page, whose head (description, Open
+  Graph, canonical from `public-url`, JSON-LD) is the `head` block of
+  `about.html`. Its wording comes from the docs and drops PVQA claims when
+  `showSevana()` is off. **Never vary content by User-Agent** (cloaking): what
+  crawlers read must be what people see.
 
 ### Gotchas
 

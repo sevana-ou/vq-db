@@ -405,3 +405,26 @@ webhooks:
 		t.Errorf("bare list = %+v", l)
 	}
 }
+
+func TestIndexingMode(t *testing.T) {
+	for _, c := range []struct{ yaml, want string }{
+		{"", "about"},
+		{"    indexing: about\n", "about"},
+		{"    indexing: off\n", "off"},
+		{"    indexing: false\n", "off"},
+		{"    indexing: none\n", "off"},
+		{"    indexing: whatever\n", "about"},
+	} {
+		p := filepath.Join(t.TempDir(), "d.cfg")
+		if err := os.WriteFile(p, []byte("dashboard:\n    port: 9146\n"+c.yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Indexing != c.want {
+			t.Errorf("%q: Indexing = %q, want %q", c.yaml, cfg.Indexing, c.want)
+		}
+	}
+}

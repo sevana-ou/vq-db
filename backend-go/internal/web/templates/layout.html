@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — Sevana VQ monitor</title>
-<link rel="stylesheet" href="{{.Base}}/ui/static/app.css">
+{{if not .Indexable}}<meta name="robots" content="noindex, nofollow, noarchive">
+{{end}}{{block "head" .}}{{end}}<link rel="stylesheet" href="{{.Base}}/ui/static/app.css">
 <script>
 // Apply the saved theme before first paint to avoid a flash.
 (function () {
@@ -26,10 +27,10 @@
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div class="brand">
-      <span class="brand-mark">VQ</span>
+    <a class="brand" href="{{.Base}}/ui/about" title="What Sevana VQ monitor does">
+      <img class="brand-mark" src="{{.Base}}/ui/static/vq-mark.svg" width="28" height="22" alt="Sevana VQ monitor: VoIP call quality estimation (MOS, R-factor, PVQA), voice-agent and synthetic-speech detection, call investigation">
       <span class="brand-name">Sevana&nbsp;VQ&nbsp;monitor</span>
-    </div>
+    </a>
     <nav>
       <a href="{{.Base}}/ui/summary" class="{{if eq .Nav "summary"}}active{{end}}">Summary</a>
       <a href="{{.Base}}/ui/core" class="{{if eq .Nav "core"}}active{{end}}">Core status</a>

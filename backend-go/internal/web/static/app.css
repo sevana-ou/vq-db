@@ -67,11 +67,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
   padding: 14px 10px;
   position: sticky; top: 0; height: 100vh;
 }
-.brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 16px; }
-.brand-mark {
-  background: var(--accent); color: #fff; font-weight: 700; font-size: 12px;
-  border-radius: 6px; padding: 4px 6px;
-}
+.brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 16px; color: var(--text); }
+.brand:hover { text-decoration: none; }
+.brand-mark { display: block; flex: none; }
 .brand-name { font-weight: 600; font-size: 13px; }
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; }
 .sidebar nav a { padding: 8px 10px; border-radius: 8px; color: var(--text); }
@@ -278,3 +276,11 @@ nav.tabs a.active { border-bottom-color: var(--accent); color: var(--text); }
 .settings-form textarea { width: 100%; font: inherit; }
 .settings-form fieldset.event-types { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
 .settings-form fieldset.event-types label.check { align-items: flex-start; }
+
+/* ---- about page ---- */
+.about { max-width: 860px; }
+.about .lede { font-size: 15px; line-height: 1.5; margin: 0 0 16px; }
+.about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.about ul { margin: 0; padding-left: 18px; line-height: 1.5; }
+.about li + li { margin-top: 4px; }
+.about .note { margin: 16px 0 0; }

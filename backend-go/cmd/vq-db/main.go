@@ -198,6 +198,8 @@ func run() int {
 		MaxStreams:            cfg.MaxStreams,
 		SevanaMos:             cfg.SevanaMos,
 		AdminPassword:         cfg.AdminPassword,
+		Indexing:              cfg.Indexing,
+		PublicURL:             cfg.PublicURL,
 		Version:               version,
 		Registry:              registry,
 		Snapshot:              snapshot,
