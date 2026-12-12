@@ -13,9 +13,9 @@ import (
 // Compaction. SQLite never shrinks a database file by itself: deleted rows only
 // put their pages on the freelist, where later inserts reuse them, so the file
 // stays at the largest size the data ever reached. vq-db runs SQLite in
-// incremental auto-vacuum mode instead. Every connection asks for it (the
-// auto_vacuum pragma in the DSN), which a new database takes on before its first
-// table; the cleanup worker then returns the freelist to the filesystem a few
+// incremental auto-vacuum mode instead. Open gives a new file that mode once,
+// before its first table (initAutoVacuum; never through the DSN, see open.go);
+// the cleanup worker then returns the freelist to the filesystem a few
 // megabytes at a time after each sweep (IncrementalVacuum).
 //
 // A database created without auto-vacuum (every file from before this change)
@@ -30,12 +30,24 @@ const (
 	AutoVacuumIncremental = 2
 )
 
-// vacuumStepPages is how many free pages one incremental_vacuum statement
-// returns to the filesystem: 8 MB at the default 4 KB page size. Each statement
-// is its own write transaction, so this bounds how long the ingest writer waits
-// for the lock, as deleteChunkStreams does for the deletes. A var so tests can
-// shrink it.
-var vacuumStepPages int64 = 2048
+// One incremental_vacuum statement is one write transaction, so its length is
+// how long the ingest writer waits for the lock. Its cost per page is not
+// fixed: SQLite searches the freelist for every page it moves, so on a file
+// with millions of free pages 2048 pages took up to 83 s in production (against
+// 0.1 s on a small freelist). IncrementalVacuum therefore sizes the steps by
+// time: it starts at vacuumMinStepPages, doubles while a step stays under a
+// quarter of vacuumStepTarget, halves when one goes over, and never exceeds
+// vacuumStepPages (8 MB at the default 4 KB page size). Vars so tests can
+// shrink them.
+var (
+	vacuumStepPages    int64 = 2048
+	vacuumMinStepPages int64 = 32
+	vacuumStepTarget         = 500 * time.Millisecond
+	// vacuumGiveUp ends the pass when even a minimum-size step takes this
+	// long: the freelist is too fragmented for incremental compaction, and
+	// each further step would hold the lock as long again.
+	vacuumGiveUp = 3 * time.Second
+)
 
 // VacuumStats describes one IncrementalVacuum pass, for the sweep log line.
 type VacuumStats struct {
@@ -45,6 +57,8 @@ type VacuumStats struct {
 	Bytes     int64         // the same in bytes
 	Remaining int64         // free pages left (budget ran out)
 	MaxStep   time.Duration // longest statement, i.e. longest write-lock hold
+	StepPages int64         // step size the pass ended at
+	GaveUp    bool          // a minimum-size step took vacuumGiveUp or longer
 	Total     time.Duration
 }
 
@@ -167,11 +181,11 @@ func sameFS(a, b string) bool {
 	return sa.Dev == sb.Dev
 }
 
-// IncrementalVacuum returns free pages to the filesystem, vacuumStepPages per
-// statement, until the freelist is empty or budget has passed (what is left
-// waits for the next sweep). Each statement is its own short write transaction,
-// so the ingest writer gets the lock between steps. A database not in
-// incremental mode is left alone (Skipped says so).
+// IncrementalVacuum returns free pages to the filesystem until the freelist is
+// empty or budget has passed (what is left waits for the next sweep). Each
+// statement is its own write transaction, sized by time (see vacuumStepPages),
+// with a cleanupYield pause between them so the ingest writer gets the lock. A
+// database not in incremental mode is left alone (Skipped says so).
 //
 // In WAL mode the file itself shrinks when the moved pages are checkpointed; a
 // passive checkpoint at the end does that unless readers still hold old
@@ -191,6 +205,7 @@ func (w *Writer) IncrementalVacuum(budget time.Duration) (st VacuumStats, err er
 	if err != nil {
 		return st, err
 	}
+	step := min(vacuumMinStepPages, vacuumStepPages)
 	for {
 		free, err := pragmaInt(w.conn, "freelist_count")
 		if err != nil {
@@ -200,14 +215,29 @@ func (w *Writer) IncrementalVacuum(budget time.Duration) (st VacuumStats, err er
 		if free == 0 || (st.Steps > 0 && time.Since(start) >= budget) {
 			break
 		}
-		n := min(free, vacuumStepPages)
+		if st.Steps > 0 {
+			time.Sleep(cleanupYield)
+		}
+		n := min(free, step)
 		t := time.Now()
 		if _, err := w.exec(fmt.Sprintf("PRAGMA incremental_vacuum(%d)", n)); err != nil {
 			return st, err
 		}
-		st.MaxStep = max(st.MaxStep, time.Since(t))
+		d := time.Since(t)
+		st.MaxStep = max(st.MaxStep, d)
 		st.Steps++
 		st.Pages += n
+		st.StepPages = step
+		if d >= vacuumGiveUp && step <= vacuumMinStepPages {
+			st.GaveUp = true
+			st.Remaining = free - n
+			break
+		}
+		if d > vacuumStepTarget {
+			step = max(step/2, vacuumMinStepPages)
+		} else if d < vacuumStepTarget/4 {
+			step = min(step*2, vacuumStepPages)
+		}
 	}
 	st.Bytes = st.Pages * pageSize
 	if st.Pages > 0 {

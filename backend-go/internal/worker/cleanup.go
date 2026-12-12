@@ -21,7 +21,8 @@ type Compactor interface {
 }
 
 // compactBudget bounds how long one sweep spends compacting; what is left
-// waits for the next sweep. Each step holds the write lock only briefly.
+// waits for the next sweep. IncrementalVacuum sizes each step to hold the write
+// lock briefly and pauses between them.
 const compactBudget = time.Minute
 
 // CleanupWorker periodically purges records / audio older than the configured
@@ -114,7 +115,10 @@ func (c *CleanupWorker) compact() {
 	st, err := c.compactor.IncrementalVacuum(compactBudget)
 	attrs := []any{
 		"pages", st.Pages, "mb", st.Bytes >> 20, "steps", st.Steps, "remaining_pages", st.Remaining,
-		"max_step", st.MaxStep.Round(time.Millisecond), "total", st.Total.Round(time.Millisecond),
+		"max_step", st.MaxStep.Round(time.Millisecond), "step_pages", st.StepPages, "total", st.Total.Round(time.Millisecond),
+	}
+	if st.GaveUp {
+		attrs = append(attrs, "gave_up", "freelist too fragmented; a full VACUUM with vq-db stopped shrinks the file")
 	}
 	switch {
 	case err != nil:

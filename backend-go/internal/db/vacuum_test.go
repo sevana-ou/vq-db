@@ -205,3 +205,72 @@ func TestConvertSkippedWithoutDiskSpace(t *testing.T) {
 		t.Errorf("auto_vacuum = %d", mode)
 	}
 }
+
+// The cleanup loops pause between transactions in production; not in tests.
+func init() { cleanupYield = 0 }
+
+// RemoveOldAudio deletes in batches and still removes exactly the old chunks.
+func TestRemoveOldAudioInBatches(t *testing.T) {
+	saved := deleteAudioBatch
+	deleteAudioBatch = 7
+	t.Cleanup(func() { deleteAudioBatch = saved })
+
+	w := openFile(t, filepath.Join(t.TempDir(), "a.sqlite"))
+	fillAudio(t, w, 60) // StartMs 0..59
+	n, err := w.RemoveOldAudio(45)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 45 {
+		t.Errorf("deleted = %d, want 45", n)
+	}
+	var left, oldest int64
+	if err := w.conn.QueryRow("SELECT COUNT(*), MIN(start_timestamp) FROM rtpmon_audio").Scan(&left, &oldest); err != nil {
+		t.Fatal(err)
+	}
+	if left != 15 || oldest != 45 {
+		t.Errorf("left %d rows from %d, want 15 from 45", left, oldest)
+	}
+}
+
+// Fast steps grow from the minimum size up to vacuumStepPages.
+func TestIncrementalVacuumGrowsFastSteps(t *testing.T) {
+	savedMax, savedMin, savedTarget := vacuumStepPages, vacuumMinStepPages, vacuumStepTarget
+	vacuumStepPages, vacuumMinStepPages, vacuumStepTarget = 64, 4, time.Hour
+	t.Cleanup(func() { vacuumStepPages, vacuumMinStepPages, vacuumStepTarget = savedMax, savedMin, savedTarget })
+
+	w := openFile(t, filepath.Join(t.TempDir(), "g.sqlite"))
+	fillAudio(t, w, 200)
+	if _, err := w.RemoveOldAudio(200); err != nil {
+		t.Fatal(err)
+	}
+	st, err := w.IncrementalVacuum(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 4, 8, 16, 32, then 64 a step until the freelist is empty.
+	if st.StepPages != 64 || st.Remaining != 0 || st.GaveUp {
+		t.Errorf("stats = %+v", st)
+	}
+}
+
+// A minimum-size step that is still too slow ends the pass.
+func TestIncrementalVacuumGivesUpWhenSlow(t *testing.T) {
+	savedMin, savedTarget, savedGiveUp := vacuumMinStepPages, vacuumStepTarget, vacuumGiveUp
+	vacuumMinStepPages, vacuumStepTarget, vacuumGiveUp = 4, 0, 0
+	t.Cleanup(func() { vacuumMinStepPages, vacuumStepTarget, vacuumGiveUp = savedMin, savedTarget, savedGiveUp })
+
+	w := openFile(t, filepath.Join(t.TempDir(), "s.sqlite"))
+	fillAudio(t, w, 100)
+	if _, err := w.RemoveOldAudio(100); err != nil {
+		t.Fatal(err)
+	}
+	free := mustPragma(t, w.conn, "freelist_count")
+	st, err := w.IncrementalVacuum(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.GaveUp || st.Steps != 1 || st.Pages != 4 || st.Remaining != free-4 {
+		t.Errorf("stats = %+v, freelist was %d", st, free)
+	}
+}

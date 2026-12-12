@@ -176,12 +176,56 @@ func (w *Writer) deleteStreamsTx(ids []int64) error {
 	return tx.Commit()
 }
 
+// deleteAudioBatch is how many audio chunks one RemoveOldAudio statement
+// deletes. A chunk is a WAV of up to a minute (~1 MB of overflow pages), so a
+// batch is tens of megabytes; in production a single DELETE of an hour's ~970
+// chunks held the write lock for 18-25 s and the ingest writer dropped events.
+// A var so tests can shrink it.
+var deleteAudioBatch = 25
+
+// cleanupYield is the pause between two write transactions of a cleanup or
+// compaction loop. SQLite's busy handler polls with sleeps of up to 100 ms and
+// takes no turns, so a loop that re-takes the lock at once can starve the
+// ingest writer however short each transaction is. A var so tests can zero it.
+var cleanupYield = 200 * time.Millisecond
+
 // RemoveOldAudio deletes audio chunks older than the cutoff and returns how
-// many it deleted.
+// many it deleted. The ids are read first without the write lock; the deletes
+// then run deleteAudioBatch at a time, each its own autocommit statement, with
+// a cleanupYield pause between them so the ingest writer gets the lock.
 func (w *Writer) RemoveOldAudio(cutoffMs int64) (int64, error) {
-	res, err := w.exec("DELETE FROM rtpmon_audio WHERE start_timestamp < ?", cutoffMs)
+	rows, err := w.conn.Query("SELECT id FROM rtpmon_audio WHERE start_timestamp < ? ORDER BY id", cutoffMs)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	var ids []any
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+
+	var deleted int64
+	for from := 0; from < len(ids); from += deleteAudioBatch {
+		if from > 0 {
+			time.Sleep(cleanupYield)
+		}
+		batch := ids[from:min(from+deleteAudioBatch, len(ids))]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		res, err := w.exec("DELETE FROM rtpmon_audio WHERE id IN ("+placeholders+")", batch...)
+		if err != nil {
+			return deleted, err
+		}
+		n, _ := res.RowsAffected()
+		deleted += n
+	}
+	return deleted, nil
 }
