@@ -21,8 +21,8 @@ func fillStreamID(msg *pb.StreamId) {
 func approx(a, b float64) bool { return math.Abs(a-b) < 1e-4 }
 
 func TestStreamStartDecodesToMediaStreamId(t *testing.T) {
-	e := &pb.Event{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{}}}
-	fillStreamID(e.StreamStart.StreamId)
+	e := &pb.Event{Payload: &pb.Event_StreamStart{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{}}}}
+	fillStreamID(e.GetStreamStart().StreamId)
 	out := DecodeEvent(e)
 	want := model.MediaStreamId{SrcIP: "10.0.0.1", SrcPort: 5004, DstIP: "10.0.0.2", DstPort: 5060, SSRC: 0x1234, LinkID: "lnk-1"}
 	if out != want {
@@ -31,10 +31,10 @@ func TestStreamStartDecodesToMediaStreamId(t *testing.T) {
 }
 
 func TestIPv6Decoding(t *testing.T) {
-	e := &pb.Event{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{
+	e := &pb.Event{Payload: &pb.Event_StreamStart{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{
 		Src: &pb.IpAddress{Family: pb.IpAddress_IPv6, Ip: net.ParseIP("2001:db8::1"), Port: 5004},
 		Dst: &pb.IpAddress{Family: pb.IpAddress_IPv6, Ip: net.ParseIP("2001:db8::2")},
-	}}}
+	}}}}
 	out := DecodeEvent(e).(model.MediaStreamId)
 	if out.SrcIP != "2001:db8::1" || out.DstIP != "2001:db8::2" {
 		t.Errorf("got src=%q dst=%q", out.SrcIP, out.DstIP)
@@ -55,7 +55,7 @@ func TestStreamReportInterval(t *testing.T) {
 	s.Codecname = "opus"
 	s.Sip = &pb.Stream_SipInfo{CallId: "call-1", Peer1: "sip:a@h", Peer2: "sip:b@h"}
 	s.DtxInfo = &pb.Stream_DtxInfo{CountSid: 4, CountDtx: 30, CountTotal: 50}
-	e := &pb.Event{StreamReport: s}
+	e := &pb.Event{Payload: &pb.Event_StreamReport{StreamReport: s}}
 
 	out, ok := DecodeEvent(e).(model.StreamReport)
 	if !ok {
@@ -81,7 +81,7 @@ func TestStreamReportInterval(t *testing.T) {
 func TestStreamFinishIsFullReport(t *testing.T) {
 	s := &pb.Stream{StreamId: &pb.StreamId{}, MosSevana: &pb.MetricStats{Current: 4.0}}
 	fillStreamID(s.StreamId)
-	e := &pb.Event{StreamFinish: &pb.StreamFinish{Report: s}}
+	e := &pb.Event{Payload: &pb.Event_StreamFinish{StreamFinish: &pb.StreamFinish{Report: s}}}
 	out, ok := DecodeEvent(e).(model.StreamReport)
 	if !ok || !out.FullReport {
 		t.Errorf("expected full report, got %+v %v", out, ok)
@@ -91,7 +91,7 @@ func TestStreamFinishIsFullReport(t *testing.T) {
 func TestStreamAudio(t *testing.T) {
 	sa := &pb.StreamAudio{StreamId: &pb.StreamId{}, Wav: []byte("RIFFwav"), StartTimestamp: 100, FinishTimestamp: 200}
 	fillStreamID(sa.StreamId)
-	e := &pb.Event{StreamAudio: sa}
+	e := &pb.Event{Payload: &pb.Event_StreamAudio{StreamAudio: sa}}
 	out, ok := DecodeEvent(e).(model.StreamAudio)
 	if !ok || string(out.Wav) != "RIFFwav" || out.StartMs != 100 || out.FinishMs != 200 {
 		t.Errorf("got %+v %v", out, ok)
@@ -99,14 +99,14 @@ func TestStreamAudio(t *testing.T) {
 }
 
 func TestSipCallStart(t *testing.T) {
-	e := &pb.Event{SipCallStart: &pb.SipCallStart{
+	e := &pb.Event{Payload: &pb.Event_SipCallStart{SipCallStart: &pb.SipCallStart{
 		CallId:          "c1",
 		Timestamp:       5000,
 		InviteTimestamp: 4000,
 		SetupCode:       200,
 		Caller:          &pb.SipPeer{Aor: "sip:a@h", UserAgent: "UA-A"},
 		Callee:          &pb.SipPeer{Aor: "sip:b@h"},
-	}}
+	}}}
 	out, ok := DecodeEvent(e).(model.SipCallStart)
 	if !ok || out.CallID != "c1" || out.SetupCode != 200 || out.Caller.Aor != "sip:a@h" || out.Caller.UserAgent != "UA-A" {
 		t.Errorf("got %+v %v", out, ok)
@@ -114,7 +114,7 @@ func TestSipCallStart(t *testing.T) {
 }
 
 func TestSipCallEndResponseCodes(t *testing.T) {
-	e := &pb.Event{SipCallEnd: &pb.SipCallEnd{CallId: "c1", Timestamp: 9000, Duration: 4000, ResponseCodes: []uint32{100, 180, 200}}}
+	e := &pb.Event{Payload: &pb.Event_SipCallEnd{SipCallEnd: &pb.SipCallEnd{CallId: "c1", Timestamp: 9000, Duration: 4000, ResponseCodes: []uint32{100, 180, 200}}}}
 	out, ok := DecodeEvent(e).(model.SipCallEnd)
 	if !ok || out.Duration != 4000 || len(out.ResponseCodes) != 3 || out.ResponseCodes[2] != 200 {
 		t.Errorf("got %+v %v", out, ok)
@@ -122,12 +122,12 @@ func TestSipCallEndResponseCodes(t *testing.T) {
 }
 
 func TestSipReinviteAndFailed(t *testing.T) {
-	e := &pb.Event{SipReinvite: &pb.SipReinvite{CallId: "c1", IsRequest: true, UpdatedPeer: &pb.SipPeer{Aor: "sip:a@h"}}}
+	e := &pb.Event{Payload: &pb.Event_SipReinvite{SipReinvite: &pb.SipReinvite{CallId: "c1", IsRequest: true, UpdatedPeer: &pb.SipPeer{Aor: "sip:a@h"}}}}
 	out, ok := DecodeEvent(e).(model.SipReinvite)
 	if !ok || !out.IsRequest || out.UpdatedPeer.Aor != "sip:a@h" {
 		t.Errorf("got %+v %v", out, ok)
 	}
-	e2 := &pb.Event{SipCallFailed: &pb.SipCallFailed{CallId: "c2", ResponseCode: 486, ReasonPhrase: "Busy Here"}}
+	e2 := &pb.Event{Payload: &pb.Event_SipCallFailed{SipCallFailed: &pb.SipCallFailed{CallId: "c2", ResponseCode: 486, ReasonPhrase: "Busy Here"}}}
 	out2, ok := DecodeEvent(e2).(model.SipCallFailed)
 	if !ok || out2.ResponseCode != 486 {
 		t.Errorf("got %+v %v", out2, ok)
@@ -135,7 +135,7 @@ func TestSipReinviteAndFailed(t *testing.T) {
 }
 
 func TestInstanceStats(t *testing.T) {
-	e := &pb.Event{InstanceStats: &pb.InstanceStatistics{Id: "agent_1", Name: "First", UptimeSeconds: 3600}}
+	e := &pb.Event{Payload: &pb.Event_InstanceStats{InstanceStats: &pb.InstanceStatistics{Id: "agent_1", Name: "First", UptimeSeconds: 3600}}}
 	out, ok := DecodeEvent(e).(model.InstanceStatistics)
 	if !ok || out.ID != "agent_1" || out.UptimeSeconds != 3600 {
 		t.Errorf("got %+v %v", out, ok)
@@ -143,20 +143,20 @@ func TestInstanceStats(t *testing.T) {
 }
 
 func TestIgnoredPayloadsReturnNil(t *testing.T) {
-	e := &pb.Event{CaptureStats: &pb.CaptureStats{Device: "eth0"}}
+	e := &pb.Event{Payload: &pb.Event_CaptureStats{CaptureStats: &pb.CaptureStats{Device: "eth0"}}}
 	if DecodeEvent(e) != nil {
 		t.Error("capture_stats should be nil")
 	}
-	e2 := &pb.Event{StreamGhost: &pb.StreamGhost{StreamId: &pb.StreamId{}}}
-	fillStreamID(e2.StreamGhost.StreamId)
+	e2 := &pb.Event{Payload: &pb.Event_StreamGhost{StreamGhost: &pb.StreamGhost{StreamId: &pb.StreamId{}}}}
+	fillStreamID(e2.GetStreamGhost().StreamId)
 	if DecodeEvent(e2) != nil {
 		t.Error("stream_ghost should be nil")
 	}
 }
 
 func TestDecodeBytesRoundtrip(t *testing.T) {
-	e := &pb.Event{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{}}}
-	fillStreamID(e.StreamStart.StreamId)
+	e := &pb.Event{Payload: &pb.Event_StreamStart{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{}}}}
+	fillStreamID(e.GetStreamStart().StreamId)
 	data, err := proto.Marshal(e)
 	if err != nil {
 		t.Fatal(err)
@@ -172,13 +172,13 @@ func TestDecodeBytesRoundtrip(t *testing.T) {
 }
 
 func TestCallHealth(t *testing.T) {
-	e := &pb.Event{CallHealth: &pb.CallHealth{
+	e := &pb.Event{Payload: &pb.Event_CallHealth{CallHealth: &pb.CallHealth{
 		CallId: "c1", Timestamp: 5000, StreamCount: 2,
 		Warnings: []*pb.CallHealth_Warning{{
 			Code: pb.CallHealth_CODE_PTIME_ASYM, Tag: "Ptime asym",
 			Explanation: "Packetization time differs between legs: 40 ms vs 20 ms.", StreamIds: []string{"a", "b"},
 		}},
-	}}
+	}}}
 	out, ok := DecodeEvent(e).(model.CallHealth)
 	if !ok {
 		t.Fatalf("got %T", DecodeEvent(e))
@@ -191,14 +191,14 @@ func TestCallHealth(t *testing.T) {
 		t.Errorf("warning = %+v", w)
 	}
 	// A healthy call decodes to an empty, non-nil list.
-	ok2, _ := DecodeEvent(&pb.Event{CallHealth: &pb.CallHealth{CallId: "c2"}}).(model.CallHealth)
+	ok2, _ := DecodeEvent(&pb.Event{Payload: &pb.Event_CallHealth{CallHealth: &pb.CallHealth{CallId: "c2"}}}).(model.CallHealth)
 	if ok2.Warnings == nil || len(ok2.Warnings) != 0 {
 		t.Errorf("healthy call warnings = %#v", ok2.Warnings)
 	}
 }
 
 func TestTurnTaking(t *testing.T) {
-	e := &pb.Event{TurnTaking: &pb.TurnTaking{
+	e := &pb.Event{Payload: &pb.Event_TurnTaking{TurnTaking: &pb.TurnTaking{
 		CallId: "c1", Timestamp: 9000, Final: true,
 		Parties: []*pb.TurnTaking_Party{
 			{HasScore: true, Score: 0.92, Turns: 12, SpeechMs: 51430, ReplyGapMedianMs: 1507, ReplyGapIqrMs: 340,
@@ -206,7 +206,7 @@ func TestTurnTaking(t *testing.T) {
 					Dst: &pb.IpAddress{Ip: []byte{10, 0, 0, 1}, Port: 4000}, Ssrc: 0x2222}},
 			{NotAnalysable: "continuous audio"},
 		},
-	}}
+	}}}
 	out, ok := DecodeEvent(e).(model.TurnTaking)
 	if !ok {
 		t.Fatalf("got %T", DecodeEvent(e))

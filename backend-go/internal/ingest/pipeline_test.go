@@ -40,25 +40,25 @@ func fillSID(sid *pb.StreamId, uuid string) {
 }
 
 func streamStartBytes(t *testing.T, uuid string) []byte {
-	e := &pb.Event{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{}}}
-	fillSID(e.StreamStart.StreamId, uuid)
+	e := &pb.Event{Payload: &pb.Event_StreamStart{StreamStart: &pb.StreamStart{StreamId: &pb.StreamId{}}}}
+	fillSID(e.GetStreamStart().StreamId, uuid)
 	return mustMarshal(t, e)
 }
 
 func finalBytes(t *testing.T, uuid string, mos float32) []byte {
-	e := &pb.Event{StreamFinish: &pb.StreamFinish{Report: &pb.Stream{StreamId: &pb.StreamId{}, MosSevana: &pb.MetricStats{Current: mos}}}}
-	fillSID(e.StreamFinish.Report.StreamId, uuid)
+	e := &pb.Event{Payload: &pb.Event_StreamFinish{StreamFinish: &pb.StreamFinish{Report: &pb.Stream{StreamId: &pb.StreamId{}, MosSevana: &pb.MetricStats{Current: mos}}}}}
+	fillSID(e.GetStreamFinish().Report.StreamId, uuid)
 	return mustMarshal(t, e)
 }
 
 func intervalBytes(t *testing.T, uuid string, mos float32) []byte {
-	e := &pb.Event{StreamReport: &pb.Stream{StreamId: &pb.StreamId{}, MosSevana: &pb.MetricStats{Current: mos}}}
-	fillSID(e.StreamReport.StreamId, uuid)
+	e := &pb.Event{Payload: &pb.Event_StreamReport{StreamReport: &pb.Stream{StreamId: &pb.StreamId{}, MosSevana: &pb.MetricStats{Current: mos}}}}
+	fillSID(e.GetStreamReport().StreamId, uuid)
 	return mustMarshal(t, e)
 }
 
 func instanceStatsBytes(t *testing.T, uptime uint64) []byte {
-	e := &pb.Event{InstanceStats: &pb.InstanceStatistics{Id: "agent_1", UptimeSeconds: uptime}}
+	e := &pb.Event{Payload: &pb.Event_InstanceStats{InstanceStats: &pb.InstanceStatistics{Id: "agent_1", UptimeSeconds: uptime}}}
 	return mustMarshal(t, e)
 }
 

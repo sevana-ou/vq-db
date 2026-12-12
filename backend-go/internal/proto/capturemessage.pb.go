@@ -2004,21 +2004,28 @@ func (x *TurnTaking) GetParties() []*TurnTaking_Party {
 }
 
 type Event struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	StreamReport  *Stream                `protobuf:"bytes,1,opt,name=stream_report,json=streamReport,proto3" json:"stream_report,omitempty"`
-	StreamStart   *StreamStart           `protobuf:"bytes,2,opt,name=stream_start,json=streamStart,proto3" json:"stream_start,omitempty"`
-	StreamFinish  *StreamFinish          `protobuf:"bytes,3,opt,name=stream_finish,json=streamFinish,proto3" json:"stream_finish,omitempty"`
-	CaptureStats  *CaptureStats          `protobuf:"bytes,4,opt,name=capture_stats,json=captureStats,proto3" json:"capture_stats,omitempty"`
-	StreamGhost   *StreamGhost           `protobuf:"bytes,5,opt,name=stream_ghost,json=streamGhost,proto3" json:"stream_ghost,omitempty"`
-	InstanceStats *InstanceStatistics    `protobuf:"bytes,6,opt,name=instance_stats,json=instanceStats,proto3" json:"instance_stats,omitempty"`
-	SipCallStart  *SipCallStart          `protobuf:"bytes,7,opt,name=sip_call_start,json=sipCallStart,proto3" json:"sip_call_start,omitempty"`
-	SipCallEnd    *SipCallEnd            `protobuf:"bytes,8,opt,name=sip_call_end,json=sipCallEnd,proto3" json:"sip_call_end,omitempty"`
-	SipReinvite   *SipReinvite           `protobuf:"bytes,9,opt,name=sip_reinvite,json=sipReinvite,proto3" json:"sip_reinvite,omitempty"`
-	SipCallFailed *SipCallFailed         `protobuf:"bytes,10,opt,name=sip_call_failed,json=sipCallFailed,proto3" json:"sip_call_failed,omitempty"`
-	StreamAudio   *StreamAudio           `protobuf:"bytes,11,opt,name=stream_audio,json=streamAudio,proto3" json:"stream_audio,omitempty"`
-	EspSaEvent    *EspSaEvent            `protobuf:"bytes,12,opt,name=esp_sa_event,json=espSaEvent,proto3" json:"esp_sa_event,omitempty"`
-	CallHealth    *CallHealth            `protobuf:"bytes,13,opt,name=call_health,json=callHealth,proto3" json:"call_health,omitempty"`
-	TurnTaking    *TurnTaking            `protobuf:"bytes,14,opt,name=turn_taking,json=turnTaking,proto3" json:"turn_taking,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exactly one per message: the kind of event. A oneof since 2026-12 (it was
+	// fourteen plain fields that producers set one of by convention); the field
+	// numbers are unchanged, so the wire format is too.
+	//
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*Event_StreamReport
+	//	*Event_StreamStart
+	//	*Event_StreamFinish
+	//	*Event_CaptureStats
+	//	*Event_StreamGhost
+	//	*Event_InstanceStats
+	//	*Event_SipCallStart
+	//	*Event_SipCallEnd
+	//	*Event_SipReinvite
+	//	*Event_SipCallFailed
+	//	*Event_StreamAudio
+	//	*Event_EspSaEvent
+	//	*Event_CallHealth
+	//	*Event_TurnTaking
+	Payload       isEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2053,103 +2060,226 @@ func (*Event) Descriptor() ([]byte, []int) {
 	return file_capturemessage_proto_rawDescGZIP(), []int{18}
 }
 
+func (x *Event) GetPayload() isEvent_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
 func (x *Event) GetStreamReport() *Stream {
 	if x != nil {
-		return x.StreamReport
+		if x, ok := x.Payload.(*Event_StreamReport); ok {
+			return x.StreamReport
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetStreamStart() *StreamStart {
 	if x != nil {
-		return x.StreamStart
+		if x, ok := x.Payload.(*Event_StreamStart); ok {
+			return x.StreamStart
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetStreamFinish() *StreamFinish {
 	if x != nil {
-		return x.StreamFinish
+		if x, ok := x.Payload.(*Event_StreamFinish); ok {
+			return x.StreamFinish
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetCaptureStats() *CaptureStats {
 	if x != nil {
-		return x.CaptureStats
+		if x, ok := x.Payload.(*Event_CaptureStats); ok {
+			return x.CaptureStats
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetStreamGhost() *StreamGhost {
 	if x != nil {
-		return x.StreamGhost
+		if x, ok := x.Payload.(*Event_StreamGhost); ok {
+			return x.StreamGhost
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetInstanceStats() *InstanceStatistics {
 	if x != nil {
-		return x.InstanceStats
+		if x, ok := x.Payload.(*Event_InstanceStats); ok {
+			return x.InstanceStats
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetSipCallStart() *SipCallStart {
 	if x != nil {
-		return x.SipCallStart
+		if x, ok := x.Payload.(*Event_SipCallStart); ok {
+			return x.SipCallStart
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetSipCallEnd() *SipCallEnd {
 	if x != nil {
-		return x.SipCallEnd
+		if x, ok := x.Payload.(*Event_SipCallEnd); ok {
+			return x.SipCallEnd
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetSipReinvite() *SipReinvite {
 	if x != nil {
-		return x.SipReinvite
+		if x, ok := x.Payload.(*Event_SipReinvite); ok {
+			return x.SipReinvite
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetSipCallFailed() *SipCallFailed {
 	if x != nil {
-		return x.SipCallFailed
+		if x, ok := x.Payload.(*Event_SipCallFailed); ok {
+			return x.SipCallFailed
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetStreamAudio() *StreamAudio {
 	if x != nil {
-		return x.StreamAudio
+		if x, ok := x.Payload.(*Event_StreamAudio); ok {
+			return x.StreamAudio
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetEspSaEvent() *EspSaEvent {
 	if x != nil {
-		return x.EspSaEvent
+		if x, ok := x.Payload.(*Event_EspSaEvent); ok {
+			return x.EspSaEvent
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetCallHealth() *CallHealth {
 	if x != nil {
-		return x.CallHealth
+		if x, ok := x.Payload.(*Event_CallHealth); ok {
+			return x.CallHealth
+		}
 	}
 	return nil
 }
 
 func (x *Event) GetTurnTaking() *TurnTaking {
 	if x != nil {
-		return x.TurnTaking
+		if x, ok := x.Payload.(*Event_TurnTaking); ok {
+			return x.TurnTaking
+		}
 	}
 	return nil
 }
+
+type isEvent_Payload interface {
+	isEvent_Payload()
+}
+
+type Event_StreamReport struct {
+	StreamReport *Stream `protobuf:"bytes,1,opt,name=stream_report,json=streamReport,proto3,oneof"`
+}
+
+type Event_StreamStart struct {
+	StreamStart *StreamStart `protobuf:"bytes,2,opt,name=stream_start,json=streamStart,proto3,oneof"`
+}
+
+type Event_StreamFinish struct {
+	StreamFinish *StreamFinish `protobuf:"bytes,3,opt,name=stream_finish,json=streamFinish,proto3,oneof"`
+}
+
+type Event_CaptureStats struct {
+	CaptureStats *CaptureStats `protobuf:"bytes,4,opt,name=capture_stats,json=captureStats,proto3,oneof"`
+}
+
+type Event_StreamGhost struct {
+	StreamGhost *StreamGhost `protobuf:"bytes,5,opt,name=stream_ghost,json=streamGhost,proto3,oneof"`
+}
+
+type Event_InstanceStats struct {
+	InstanceStats *InstanceStatistics `protobuf:"bytes,6,opt,name=instance_stats,json=instanceStats,proto3,oneof"`
+}
+
+type Event_SipCallStart struct {
+	SipCallStart *SipCallStart `protobuf:"bytes,7,opt,name=sip_call_start,json=sipCallStart,proto3,oneof"`
+}
+
+type Event_SipCallEnd struct {
+	SipCallEnd *SipCallEnd `protobuf:"bytes,8,opt,name=sip_call_end,json=sipCallEnd,proto3,oneof"`
+}
+
+type Event_SipReinvite struct {
+	SipReinvite *SipReinvite `protobuf:"bytes,9,opt,name=sip_reinvite,json=sipReinvite,proto3,oneof"`
+}
+
+type Event_SipCallFailed struct {
+	SipCallFailed *SipCallFailed `protobuf:"bytes,10,opt,name=sip_call_failed,json=sipCallFailed,proto3,oneof"`
+}
+
+type Event_StreamAudio struct {
+	StreamAudio *StreamAudio `protobuf:"bytes,11,opt,name=stream_audio,json=streamAudio,proto3,oneof"`
+}
+
+type Event_EspSaEvent struct {
+	EspSaEvent *EspSaEvent `protobuf:"bytes,12,opt,name=esp_sa_event,json=espSaEvent,proto3,oneof"`
+}
+
+type Event_CallHealth struct {
+	CallHealth *CallHealth `protobuf:"bytes,13,opt,name=call_health,json=callHealth,proto3,oneof"`
+}
+
+type Event_TurnTaking struct {
+	TurnTaking *TurnTaking `protobuf:"bytes,14,opt,name=turn_taking,json=turnTaking,proto3,oneof"`
+}
+
+func (*Event_StreamReport) isEvent_Payload() {}
+
+func (*Event_StreamStart) isEvent_Payload() {}
+
+func (*Event_StreamFinish) isEvent_Payload() {}
+
+func (*Event_CaptureStats) isEvent_Payload() {}
+
+func (*Event_StreamGhost) isEvent_Payload() {}
+
+func (*Event_InstanceStats) isEvent_Payload() {}
+
+func (*Event_SipCallStart) isEvent_Payload() {}
+
+func (*Event_SipCallEnd) isEvent_Payload() {}
+
+func (*Event_SipReinvite) isEvent_Payload() {}
+
+func (*Event_SipCallFailed) isEvent_Payload() {}
+
+func (*Event_StreamAudio) isEvent_Payload() {}
+
+func (*Event_EspSaEvent) isEvent_Payload() {}
+
+func (*Event_CallHealth) isEvent_Payload() {}
+
+func (*Event_TurnTaking) isEvent_Payload() {}
 
 // One entry of the track list. The pattern is matched case-insensitively as a
 // substring against both peers' SIP AOR (e.g. "alice", "sip:alice@host").
@@ -3027,27 +3157,28 @@ const file_capturemessage_proto_rawDesc = "" +
 	" \x01(\rR\fbackchannels\x12'\n" +
 	"\x10barge_in_stop_ms\x18\v \x01(\x02R\rbargeInStopMs\x12%\n" +
 	"\x0enot_analysable\x18\f \x01(\tR\rnotAnalysable\x12*\n" +
-	"\x06stream\x18\r \x01(\v2\x12.messages.StreamIdR\x06stream\"\xc2\x06\n" +
-	"\x05Event\x125\n" +
-	"\rstream_report\x18\x01 \x01(\v2\x10.messages.StreamR\fstreamReport\x128\n" +
-	"\fstream_start\x18\x02 \x01(\v2\x15.messages.StreamStartR\vstreamStart\x12;\n" +
-	"\rstream_finish\x18\x03 \x01(\v2\x16.messages.StreamFinishR\fstreamFinish\x12;\n" +
-	"\rcapture_stats\x18\x04 \x01(\v2\x16.messages.CaptureStatsR\fcaptureStats\x128\n" +
-	"\fstream_ghost\x18\x05 \x01(\v2\x15.messages.StreamGhostR\vstreamGhost\x12C\n" +
-	"\x0einstance_stats\x18\x06 \x01(\v2\x1c.messages.InstanceStatisticsR\rinstanceStats\x12<\n" +
-	"\x0esip_call_start\x18\a \x01(\v2\x16.messages.SipCallStartR\fsipCallStart\x126\n" +
-	"\fsip_call_end\x18\b \x01(\v2\x14.messages.SipCallEndR\n" +
-	"sipCallEnd\x128\n" +
-	"\fsip_reinvite\x18\t \x01(\v2\x15.messages.SipReinviteR\vsipReinvite\x12?\n" +
+	"\x06stream\x18\r \x01(\v2\x12.messages.StreamIdR\x06stream\"\xe9\x06\n" +
+	"\x05Event\x127\n" +
+	"\rstream_report\x18\x01 \x01(\v2\x10.messages.StreamH\x00R\fstreamReport\x12:\n" +
+	"\fstream_start\x18\x02 \x01(\v2\x15.messages.StreamStartH\x00R\vstreamStart\x12=\n" +
+	"\rstream_finish\x18\x03 \x01(\v2\x16.messages.StreamFinishH\x00R\fstreamFinish\x12=\n" +
+	"\rcapture_stats\x18\x04 \x01(\v2\x16.messages.CaptureStatsH\x00R\fcaptureStats\x12:\n" +
+	"\fstream_ghost\x18\x05 \x01(\v2\x15.messages.StreamGhostH\x00R\vstreamGhost\x12E\n" +
+	"\x0einstance_stats\x18\x06 \x01(\v2\x1c.messages.InstanceStatisticsH\x00R\rinstanceStats\x12>\n" +
+	"\x0esip_call_start\x18\a \x01(\v2\x16.messages.SipCallStartH\x00R\fsipCallStart\x128\n" +
+	"\fsip_call_end\x18\b \x01(\v2\x14.messages.SipCallEndH\x00R\n" +
+	"sipCallEnd\x12:\n" +
+	"\fsip_reinvite\x18\t \x01(\v2\x15.messages.SipReinviteH\x00R\vsipReinvite\x12A\n" +
 	"\x0fsip_call_failed\x18\n" +
-	" \x01(\v2\x17.messages.SipCallFailedR\rsipCallFailed\x128\n" +
-	"\fstream_audio\x18\v \x01(\v2\x15.messages.StreamAudioR\vstreamAudio\x126\n" +
-	"\fesp_sa_event\x18\f \x01(\v2\x14.messages.EspSaEventR\n" +
-	"espSaEvent\x125\n" +
-	"\vcall_health\x18\r \x01(\v2\x14.messages.CallHealthR\n" +
-	"callHealth\x125\n" +
-	"\vturn_taking\x18\x0e \x01(\v2\x14.messages.TurnTakingR\n" +
-	"turnTaking\"-\n" +
+	" \x01(\v2\x17.messages.SipCallFailedH\x00R\rsipCallFailed\x12:\n" +
+	"\fstream_audio\x18\v \x01(\v2\x15.messages.StreamAudioH\x00R\vstreamAudio\x128\n" +
+	"\fesp_sa_event\x18\f \x01(\v2\x14.messages.EspSaEventH\x00R\n" +
+	"espSaEvent\x127\n" +
+	"\vcall_health\x18\r \x01(\v2\x14.messages.CallHealthH\x00R\n" +
+	"callHealth\x127\n" +
+	"\vturn_taking\x18\x0e \x01(\v2\x14.messages.TurnTakingH\x00R\n" +
+	"turnTakingB\t\n" +
+	"\apayload\"-\n" +
 	"\n" +
 	"TrackEntry\x12\x1f\n" +
 	"\vsip_pattern\x18\x01 \x01(\tR\n" +
@@ -3181,6 +3312,22 @@ func init() { file_capturemessage_proto_init() }
 func file_capturemessage_proto_init() {
 	if File_capturemessage_proto != nil {
 		return
+	}
+	file_capturemessage_proto_msgTypes[18].OneofWrappers = []any{
+		(*Event_StreamReport)(nil),
+		(*Event_StreamStart)(nil),
+		(*Event_StreamFinish)(nil),
+		(*Event_CaptureStats)(nil),
+		(*Event_StreamGhost)(nil),
+		(*Event_InstanceStats)(nil),
+		(*Event_SipCallStart)(nil),
+		(*Event_SipCallEnd)(nil),
+		(*Event_SipReinvite)(nil),
+		(*Event_SipCallFailed)(nil),
+		(*Event_StreamAudio)(nil),
+		(*Event_EspSaEvent)(nil),
+		(*Event_CallHealth)(nil),
+		(*Event_TurnTaking)(nil),
 	}
 	file_capturemessage_proto_msgTypes[25].OneofWrappers = []any{}
 	type x struct{}

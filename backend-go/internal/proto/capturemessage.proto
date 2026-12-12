@@ -392,25 +392,30 @@ message TurnTaking {
 }
 
 message Event {
-    Stream stream_report                                = 1;
-    StreamStart stream_start                            = 2;
-    StreamFinish stream_finish                          = 3;
-    CaptureStats capture_stats                          = 4;
-    StreamGhost stream_ghost                            = 5;
-    InstanceStatistics instance_stats                   = 6;
+    // Exactly one per message: the kind of event. A oneof since 2026-12 (it was
+    // fourteen plain fields that producers set one of by convention); the field
+    // numbers are unchanged, so the wire format is too.
+    oneof payload {
+        Stream stream_report                                = 1;
+        StreamStart stream_start                            = 2;
+        StreamFinish stream_finish                          = 3;
+        CaptureStats capture_stats                          = 4;
+        StreamGhost stream_ghost                            = 5;
+        InstanceStatistics instance_stats                   = 6;
 
-    SipCallStart sip_call_start                         = 7;
-    SipCallEnd sip_call_end                             = 8;
-    SipReinvite sip_reinvite                            = 9;
-    SipCallFailed sip_call_failed                       = 10;
+        SipCallStart sip_call_start                         = 7;
+        SipCallEnd sip_call_end                             = 8;
+        SipReinvite sip_reinvite                            = 9;
+        SipCallFailed sip_call_failed                       = 10;
 
-    StreamAudio stream_audio                            = 11;
+        StreamAudio stream_audio                            = 11;
 
-    EspSaEvent esp_sa_event                             = 12;
+        EspSaEvent esp_sa_event                             = 12;
 
-    CallHealth call_health                              = 13;
+        CallHealth call_health                              = 13;
 
-    TurnTaking turn_taking                              = 14;
+        TurnTaking turn_taking                              = 14;
+    }
 }
 
 // ---------------------------------------------------------------------------
