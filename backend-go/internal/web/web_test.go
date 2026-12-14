@@ -726,3 +726,37 @@ func TestPagesNoIndexAndBrandLink(t *testing.T) {
 		t.Errorf("vq-mark.svg: %d", code)
 	}
 }
+
+func TestStreamPageEstimatesTimeline(t *testing.T) {
+	app := seededApp(t)
+	// The seeded stream has no estimates: no chart, no extra columns.
+	if _, body := get(t, app, "/ui/stream/lnk-1", nil); strings.Contains(body, `class="timeline"`) || strings.Contains(body, "Agent / human") {
+		t.Error("estimates shown for a stream without any")
+	}
+	w := db.NewWriter(app.deps.DB, "agent_1", "First")
+	sid := model.MediaStreamId{SrcIP: "10.0.0.3", SrcPort: 1, DstIP: "10.0.0.4", DstPort: 2, SSRC: 7, LinkID: "lnk-tl"}
+	score := 0.61
+	prov := 0.3
+	w.AddInterval(model.StreamReport{StreamID: sid, StartMs: 1000, EndMs: 11000, HasSynthetic: true, SyntheticProvisional: &prov})
+	w.AddTurnTaking(model.TurnTaking{CallID: "c-tl", Timestamp: 11000, Parties: []model.TurnTakingParty{{StreamID: "lnk-tl", HasScore: true, Score: 0.85, Turns: 7}}})
+	w.AddInterval(model.StreamReport{StreamID: sid, StartMs: 11000, EndMs: 21000, HasSynthetic: true, SyntheticScore: &score})
+	code, body := get(t, app, "/ui/stream/lnk-tl", nil)
+	if code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	for _, want := range []string{`class="timeline"`, "Voice-agent and synthetic-speech estimates", "<polyline", "tl-provisional",
+		"Agent score 0.85 at 20 s", "Agent / human", "🤖 agent 0.85", "~0.30", "🤖 0.61"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("stream page missing %q", want)
+		}
+	}
+	if v := agentView("human", 0.1, int64(9)); v == nil || v.Text != "human 0.10" || v.Tone != "positive" {
+		t.Errorf("human: %+v", v)
+	}
+	if v := agentView("unknown", nil, int64(2)); v == nil || v.Text != "no score yet" {
+		t.Errorf("unknown: %+v", v)
+	}
+	if v := agentView(nil, nil, nil); v != nil {
+		t.Errorf("none: %+v", v)
+	}
+}

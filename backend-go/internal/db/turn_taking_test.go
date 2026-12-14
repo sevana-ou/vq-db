@@ -130,3 +130,82 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// Each interval row carries the turn-taking estimate of the party sending the
+// stream as it stood then: the agent / human timeline of the stream page.
+func TestTurnTakingTimelineInIntervals(t *testing.T) {
+	conn, err := Open("sqlite3", "db=:memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// A database from before the columns existed gains them on bootstrap.
+	if err := Bootstrap(conn); err != nil {
+		t.Fatal(err)
+	}
+	for _, col := range []string{"agent_score", "agent_turns"} {
+		if _, err := conn.Exec("ALTER TABLE rtpmon_intervals DROP COLUMN " + col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := NewWriter(conn, "a", "A")
+	if err := w.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	clock := int64(1_000_000)
+	w.now = func() int64 { return clock }
+	sid := model.MediaStreamId{SrcIP: "10.0.0.1", SrcPort: 1, DstIP: "10.0.0.2", DstPort: 2, SSRC: 1, LinkID: "lnk-a"}
+	interval := func(end int64) {
+		t.Helper()
+		if err := w.AddInterval(model.StreamReport{StreamID: sid, StartMs: end - 10, EndMs: end}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tt := func(p model.TurnTakingParty) {
+		t.Helper()
+		zero := model.TurnTakingParty{StreamID: "00000000-0000-0000-0000-000000000000", HasScore: true, Score: 0.99}
+		if err := w.AddTurnTaking(model.TurnTaking{CallID: "c1", Timestamp: clock, Parties: []model.TurnTakingParty{zero, p}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	interval(10) // before any estimate
+	tt(model.TurnTakingParty{StreamID: "lnk-a", Turns: 2})
+	interval(20) // turns, no score yet
+	clock += 1000
+	tt(model.TurnTakingParty{StreamID: "lnk-a", HasScore: true, Score: 0.82, Turns: 6}) // within the storing period: still noted
+	interval(30)
+	if err := w.AddFinal(model.StreamReport{StreamID: sid, StartMs: 0, EndMs: 30, FullReport: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.turnTakingByStream) != 0 {
+		t.Errorf("figures kept after the final report: %v", w.turnTakingByStream)
+	}
+
+	rows, err := conn.Query("select end_timestamp, agent_score, agent_turns from rtpmon_intervals order by end_timestamp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	type got struct{ score, turns any }
+	var all []got
+	for rows.Next() {
+		var end int64
+		var g got
+		if err := rows.Scan(&end, &g.score, &g.turns); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, g)
+	}
+	want := []got{{nil, nil}, {nil, int64(2)}, {0.82, int64(6)}}
+	if len(all) != len(want) {
+		t.Fatalf("%d rows", len(all))
+	}
+	for i := range want {
+		if all[i] != want[i] {
+			t.Errorf("interval %d: %v, want %v", i, all[i], want[i])
+		}
+	}
+	if isStreamUUID("") || isStreamUUID("00000000-0000-0000-0000-000000000000") || !isStreamUUID("lnk-a") {
+		t.Error("isStreamUUID")
+	}
+}

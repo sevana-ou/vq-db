@@ -249,6 +249,8 @@ type chunkView struct {
 	TS         string // stream_end_time, the /report key
 	SevanaMos  *mosPill
 	NetworkMos *mosPill
+	Synthetic  *syntheticChip
+	Agent      *agentChip
 	CopyJSON   string
 	CopyMD     string
 }
@@ -307,11 +309,20 @@ func (a *App) streamDetailPage(w http.ResponseWriter, r *http.Request) {
 				TS:         strconv.FormatInt(toI64(c["stream_end_time"]), 10),
 				SevanaMos:  mosView(c["sevana_mos"], true),
 				NetworkMos: mosView(c["network_mos"], false),
+				Synthetic:  syntheticView(c["synthetic_score"], c["synthetic_provisional_score"]),
+				Agent:      agentView(c["agent_class"], c["agent_score"], c["agent_turns"]),
 				CopyJSON:   copyJSON(c),
 				CopyMD:     mapToMarkdown(c, "Chunk "+label),
 			})
 		}
 		data["Chunks"] = views
+		if tl := buildTimeline(chunks); tl != nil {
+			data["Timeline"] = tl
+			for _, v := range views {
+				data["HasSyntheticCol"] = data["HasSyntheticCol"] == true || v.Synthetic != nil
+				data["HasAgentCol"] = data["HasAgentCol"] == true || v.Agent != nil
+			}
+		}
 	}
 	a.render(w, r, "stream_detail.html", pageData{Nav: "streams", Title: "Stream " + id, Data: data})
 }

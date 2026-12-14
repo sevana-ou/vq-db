@@ -245,3 +245,26 @@ func TestSilenceFieldsSilentAudio(t *testing.T) {
 		t.Errorf("speech: got %v", v)
 	}
 }
+
+func TestStreamHistoryChunksCarryEstimates(t *testing.T) {
+	rows := []Row{
+		reportRow(Row{"start_timestamp": int64(1000), "end_timestamp": int64(11000)}),
+		reportRow(Row{"start_timestamp": int64(11000), "end_timestamp": int64(21000), "agent_turns": int64(2), "synthetic_provisional": 0.4}),
+		reportRow(Row{"start_timestamp": int64(21000), "end_timestamp": int64(31000), "agent_turns": int64(6), "agent_score": 0.82, "synthetic_score": 0.61}),
+		reportRow(Row{"start_timestamp": int64(31000), "end_timestamp": int64(41000), "agent_turns": int64(9), "agent_score": 0.5}),
+		reportRow(Row{"start_timestamp": int64(41000), "end_timestamp": int64(51000), "agent_turns": int64(12), "agent_score": 0.1}),
+	}
+	chunks := StreamHistoryToJSON(rows, "a", "A", nil, DefaultSilenceRatioThreshold)["chunks"].([]map[string]any)
+	wantClass := []any{nil, "unknown", "agent", "uncertain", "human"}
+	for i, w := range wantClass {
+		if chunks[i]["agent_class"] != w {
+			t.Errorf("chunk%d agent_class = %v, want %v", i, chunks[i]["agent_class"], w)
+		}
+	}
+	if chunks[2]["agent_score"] != 0.82 || chunks[2]["synthetic_score"] != 0.61 || chunks[1]["synthetic_provisional_score"] != 0.4 {
+		t.Errorf("scores: %+v / %+v", chunks[1], chunks[2])
+	}
+	if v := ReportRowToJSON(reportRow(Row{"agent_turns": int64(6), "agent_score": 0.82})); v["agent_class"] != "agent" || v["agent_score"] != 0.82 {
+		t.Errorf("report: %v %v", v["agent_class"], v["agent_score"])
+	}
+}

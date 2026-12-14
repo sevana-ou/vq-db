@@ -69,14 +69,33 @@
 
 {{template "transcript" $}}
 
+{{with .Timeline}}
+<div class="card section">
+  <h2>Voice-agent and synthetic-speech estimates</h2>
+  <p class="muted">How the estimates developed over the stream, as they stood at the end of each chunk (0..1, higher = more likely
+    automated). <span class="tl-key tl-agent">Agent score</span>: turn taking of the party sending this stream; above
+    0.7 likely a voice agent, below 0.3 likely a person. <span class="tl-key tl-synth">Synthetic speech</span>: PVQA's score of the
+    voice itself; hollow points are provisional. Both are uncalibrated estimates, not verdicts.</p>
+  <svg class="timeline" viewBox="{{.ViewBox}}" role="img" aria-label="Agent score and synthetic speech score over the stream">
+    {{$c := .}}
+    {{range .Lines}}<line class="tl-grid" x1="{{$c.Left}}" x2="{{$c.Right}}" y1="{{.Y}}" y2="{{.Y}}"/><text class="tl-label" x="{{$c.Left}}" y="{{.Y}}" dx="-4" dy="3" text-anchor="end">{{.Label}}</text>{{end}}
+    {{range .TimeTicks}}<text class="tl-label" x="{{.Y}}" y="{{$c.Bottom}}" dy="14" text-anchor="middle">{{.Label}}</text>{{end}}
+    {{range .Synthetic.Segments}}<polyline class="tl-line tl-synth" points="{{.}}"/>{{end}}
+    {{range .Synthetic.Points}}<circle class="tl-dot tl-synth{{if .Provisional}} tl-provisional{{end}}" cx="{{.X}}" cy="{{.Y}}" r="3"><title>{{.Title}}</title></circle>{{end}}
+    {{range .Agent.Segments}}<polyline class="tl-line tl-agent" points="{{.}}"/>{{end}}
+    {{range .Agent.Points}}<circle class="tl-dot tl-agent" cx="{{.X}}" cy="{{.Y}}" r="3"><title>{{.Title}}</title></circle>{{end}}
+  </svg>
+</div>
+{{end}}
+
 {{if .Chunks}}
 <div class="card section">
   <h2>Stream chunks</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Interval of chunk</th>{{if $sev}}<th>Sevana MOS</th>{{end}}<th>Network MOS</th><th></th></tr></thead>
+      <thead><tr><th>Interval of chunk</th>{{if $sev}}<th>Sevana MOS</th>{{end}}<th>Network MOS</th>{{if .HasSyntheticCol}}<th title="PVQA's synthetic speech score of the stream so far">Synthetic speech</th>{{end}}{{if .HasAgentCol}}<th title="Turn-taking estimate of the sender so far">Agent / human</th>{{end}}<th></th></tr></thead>
       <tbody>
-        {{$id := .LinkID}}
+        {{$id := .LinkID}}{{$synCol := .HasSyntheticCol}}{{$agCol := .HasAgentCol}}
         {{range .Chunks}}
         <tr>
           <td><a href="{{$base}}/ui/chunk/{{queryEsc $id}}/{{.TS}}"
@@ -84,6 +103,8 @@
                  hx-target="#chunk-inline" hx-swap="innerHTML show:#chunk-inline:top">{{.Label}}</a></td>
           {{if $sev}}<td>{{template "mos-pill" .SevanaMos}}</td>{{end}}
           <td>{{template "mos-pill" .NetworkMos}}</td>
+          {{if $synCol}}<td>{{with .Synthetic}}<span class="chip {{.Tone}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
+          {{if $agCol}}<td>{{with .Agent}}<span class="chip {{.Tone}}" title="{{.Title}}">{{.Text}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
           <td class="row-actions">
             <button type="button" class="small-btn" data-copy-text="{{.CopyJSON}}" title="Copy JSON">⧉</button>
             <button type="button" class="small-btn" data-copy-text="{{.CopyMD}}" title="Copy Markdown">≡</button>

@@ -174,7 +174,13 @@ construction (the writer lives on the bus goroutine).
   "Voice-agent and synthetic-speech estimates"): `TurnTaking` events are kept
   as the latest row per call in `rtpmon_turn_taking` (`Writer.AddTurnTaking`,
   a running call's at most every 5 s), returned as `turn_taking` and shown as a
-  🤖 chip and a per-party table. `GET /agent_detection?call_id=` (`api/agent_detection.go`,
+  🤖 chip and a per-party table. Their timeline per stream: the writer also
+  notes every event's per-party score by the sent stream's uuid
+  (`turnTakingByStream`, unthrottled, dropped at the stream's final) and
+  writes it into that stream's next report rows (`agent_score` /
+  `agent_turns`); `/streamhistory` chunks add `agent_class`, and the stream
+  page draws it with the interval synthetic score (`web/timeline.go`).
+  `GET /agent_detection?call_id=` (`api/agent_detection.go`,
   docs/AGENT_DETECTION_INTEGRATION.md)
   gives a call's verdict live (`agent`/`human`/`uncertain`/`unknown`, the
   thresholds in `model.TurnTakingParty.Class`, shared with webhooks and web):

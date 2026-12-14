@@ -132,6 +132,9 @@ func ReportRowToJSON(r Row) map[string]any {
 		"synthetic_score":             r["synthetic_score"],
 		"synthetic_speech_s":          r["synthetic_speech_s"],
 		"synthetic_provisional_score": r["synthetic_provisional"],
+		"agent_score":                 r["agent_score"],
+		"agent_turns":                 r["agent_turns"],
+		"agent_class":                 AgentClass(r),
 		"detectors":                   detectorsJSON(decomp),
 		"detectors_report":            text,
 		"sip_src":                     getStr(r, "sip_source"),
@@ -139,6 +142,19 @@ func ReportRowToJSON(r Row) map[string]any {
 		"sip_callid":                  getStr(r, "sip_callid"),
 		"json_report":                 text,
 	}
+}
+
+// AgentClass is the human / voice-agent label of a report row's agent_score
+// (model.TurnTakingParty.Class): "unknown" while the sender has turns but no
+// score yet, nil when the row carries no turn-taking estimate at all.
+func AgentClass(r Row) any {
+	if r["agent_score"] == nil {
+		if r["agent_turns"] == nil {
+			return nil
+		}
+		return model.ClassUnknown
+	}
+	return model.TurnTakingParty{HasScore: true, Score: getF64(r, "agent_score")}.Class()
 }
 
 // StreamHistoryToJSON shapes interval rows for /streamhistory: cumulative chunks
@@ -172,6 +188,13 @@ func StreamHistoryToJSON(rows []Row, agentID, agentName string, final Row, silen
 			"network_mos":     getF64(r, "network_mos"),
 			"jitter":          round3(getF64(r, "jitter")),
 			"sevana_rfactor":  getF64(r, "sevana_rfactor"),
+			// the stream's synthetic speech score and its sender's turn-taking
+			// estimate as they stood at the chunk's end: their timeline
+			"synthetic_score":             r["synthetic_score"],
+			"synthetic_provisional_score": r["synthetic_provisional"],
+			"agent_score":                 r["agent_score"],
+			"agent_turns":                 r["agent_turns"],
+			"agent_class":                 AgentClass(r),
 		})
 	}
 	result["chunks"] = chunks

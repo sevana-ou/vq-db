@@ -33,10 +33,22 @@ type Writer struct {
 	// Wall-clock ms of the last stored turn-taking result per call still
 	// running: vq-core sends up to one a second, one in turnTakingEveryMs is kept.
 	turnTakingAt map[string]int64
+	// The latest turn-taking figures per stream (link id of the stream the
+	// party sends), from every TurnTaking event, written into that stream's
+	// next reports: the agent / human estimate's timeline. Dropped at the
+	// stream's final report.
+	turnTakingByStream map[string]streamTurnTaking
 	// onFinal, when set, is told the db id and the report of each stream whose
 	// final report was stored (the transcriber). Runs on the writer goroutine:
 	// must not block.
 	onFinal func(streamID int64, report model.StreamReport)
+}
+
+// streamTurnTaking is a party's turn-taking figures, kept for its stream.
+type streamTurnTaking struct {
+	hasScore bool
+	score    float64
+	turns    uint32
 }
 
 // A running call's turn-taking result is stored at most this often; the final
@@ -175,9 +187,12 @@ func (w *Writer) AddFinal(report model.StreamReport) error {
 	if w.sipFilterActive() && !w.sipMatches(report) {
 		// Call completed but does not match (or has no SIP under an active
 		// filter): drop it and anything stored for it during the call.
+		delete(w.turnTakingByStream, report.StreamID.LinkID)
 		return w.purgeStream(report.StreamID)
 	}
-	if err := w.addReport(report, "rtpmon_statistics"); err != nil {
+	err := w.addReport(report, "rtpmon_statistics")
+	delete(w.turnTakingByStream, report.StreamID.LinkID)
+	if err != nil {
 		return err
 	}
 	if err := w.maybeUpdateSip(report); err != nil {
@@ -303,6 +318,7 @@ func (w *Writer) AddCallHealth(e model.CallHealth) error {
 // A final result is never replaced by a later non-final one (a stray event
 // after the call ended).
 func (w *Writer) AddTurnTaking(e model.TurnTaking) error {
+	w.noteStreamTurnTaking(e)
 	now := w.now()
 	if !e.Final {
 		if last, ok := w.turnTakingAt[e.CallID]; ok && now-last < turnTakingEveryMs && now >= last {
@@ -333,6 +349,26 @@ func (w *Writer) AddTurnTaking(e model.TurnTaking) error {
 		WHERE excluded.final = 1 OR rtpmon_turn_taking.final = 0`,
 		e.CallID, e.Timestamp, final, string(js))
 	return err
+}
+
+// noteStreamTurnTaking keeps each party's latest figures for its stream's
+// next reports. A party without a stream uuid (a network-only stream) is
+// skipped: its reports carry no uuid to match.
+func (w *Writer) noteStreamTurnTaking(e model.TurnTaking) {
+	for _, p := range e.Parties {
+		if !isStreamUUID(p.StreamID) {
+			continue
+		}
+		if w.turnTakingByStream == nil || len(w.turnTakingByStream) > 20000 {
+			w.turnTakingByStream = map[string]streamTurnTaking{} // streams whose final never came
+		}
+		w.turnTakingByStream[p.StreamID] = streamTurnTaking{hasScore: p.HasScore, score: p.Score, turns: p.Turns}
+	}
+}
+
+// isStreamUUID tells a usable stream uuid from an empty or all-zero one.
+func isStreamUUID(s string) bool {
+	return strings.Trim(s, "0-") != ""
 }
 
 // ----- maintenance ----- //
@@ -409,6 +445,15 @@ func (w *Writer) addReport(report model.StreamReport, table string) error {
 	if report.HasSynthetic {
 		syntheticSpeech = report.SyntheticSpeechS
 	}
+	var agentScore, agentTurns any
+	if isStreamUUID(report.StreamID.LinkID) {
+		if tt, ok := w.turnTakingByStream[report.StreamID.LinkID]; ok {
+			agentTurns = tt.turns
+			if tt.hasScore {
+				agentScore = tt.score
+			}
+		}
+	}
 	_, err := w.exec(
 		`INSERT INTO `+table+` (
 			stream_id, start_timestamp, end_timestamp, rtp_packet_counter,
@@ -416,14 +461,15 @@ func (w *Writer) addReport(report model.StreamReport, table string) error {
 			network_mos, jitter, codec, detector_report, rtt_delay, flags, tags,
 			amr_nb_switch_counter, amr_wb_switch_counter, link_id, duration_audio,
 			user_report, dtx_sid, dtx_count, dtx_total, synthetic_score, synthetic_speech_s,
-			synthetic_provisional
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			synthetic_provisional, agent_score, agent_turns
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		dbID, report.StartMs, report.EndMs, report.RTPPacketCounter,
 		report.IllegalPacketCounter, report.LostPacketCounter, nullFloat(report.SevanaMOS), report.SevanaRfactor,
 		nullFloat(report.NetworkMOS), report.Jitter, report.Codec, report.DetectorReport, report.RTTDelay, flags, nil,
 		report.AmrNbSwitchCounter, report.AmrWbSwitchCounter, report.StreamID.LinkID, report.DurationAudio,
 		report.UserReport, report.DtxSid, report.DtxCount, report.DtxTotal,
 		nullFloat(report.SyntheticScore), syntheticSpeech, nullFloat(report.SyntheticProvisional),
+		agentScore, agentTurns,
 	)
 	return err
 }

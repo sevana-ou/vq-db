@@ -284,3 +284,17 @@ nav.tabs a.active { border-bottom-color: var(--accent); color: var(--text); }
 .about ul { margin: 0; padding-left: 18px; line-height: 1.5; }
 .about li + li { margin-top: 4px; }
 .about .note { margin: 16px 0 0; }
+
+/* stream page: voice-agent / synthetic-speech estimates timeline */
+.timeline { width: 100%; max-width: 900px; height: auto; display: block; margin-top: 8px; }
+.timeline .tl-grid { stroke: var(--border); stroke-width: 1; }
+.timeline .tl-label { fill: var(--text-dim); font-size: 10px; }
+.timeline .tl-line { fill: none; stroke-width: 2; }
+.timeline .tl-line.tl-agent { stroke: var(--tone-info); }
+.timeline .tl-line.tl-synth { stroke: var(--tone-warning); }
+.timeline .tl-dot.tl-agent { fill: var(--tone-info); }
+.timeline .tl-dot.tl-synth { fill: var(--tone-warning); }
+.timeline .tl-dot.tl-provisional { fill: var(--surface, #fff); stroke: var(--tone-warning); stroke-width: 1.5; }
+.tl-key { font-weight: 600; }
+.tl-key.tl-agent { color: var(--tone-info); }
+.tl-key.tl-synth { color: var(--tone-warning); }

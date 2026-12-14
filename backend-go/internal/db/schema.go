@@ -166,7 +166,9 @@ func reportTableDDL(name string) string {
 		dtx_total INTEGER,
 		synthetic_score FLOAT,
 		synthetic_speech_s FLOAT,
-		synthetic_provisional FLOAT
+		synthetic_provisional FLOAT,
+		agent_score FLOAT,
+		agent_turns INTEGER
 	)`, name)
 }
 
@@ -199,6 +201,11 @@ func migrate(conn *sql.DB) error {
 		{"synthetic_speech_s", "FLOAT"},
 		// the early value on less speech, while synthetic_score is still NULL
 		{"synthetic_provisional", "FLOAT"},
+		// the turn-taking estimate of the party sending the stream, as known
+		// when the report was written: both NULL when there was none, the
+		// score alone NULL while the party has too few turns
+		{"agent_score", "FLOAT"},
+		{"agent_turns", "INTEGER"},
 	}
 	for _, table := range []string{"rtpmon_intervals", "rtpmon_statistics"} {
 		existing, err := tableColumns(conn, table)

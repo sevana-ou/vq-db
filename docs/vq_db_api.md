@@ -196,7 +196,12 @@ If `stream_id` is missing the server returns HTTP `503` with `{"error":"Param st
       "sevana_mos":      4.2,
       "network_mos":     4.3,
       "jitter":          0.0019,
-      "sevana_rfactor":  95
+      "sevana_rfactor":  95,
+      "synthetic_score":             0.61,
+      "synthetic_provisional_score": null,
+      "agent_score":                 0.82,
+      "agent_turns":                 6,
+      "agent_class":                 "agent"
     }
   ],
 
@@ -229,7 +234,7 @@ If `stream_id` is missing the server returns HTTP `503` with `{"error":"Param st
 }
 ```
 
-Top-level fields describe the whole stream; `chunks[]` lists the per-interval reports in chronological order. Detector counters (`Dead_Air`, `Click`, `SNR`, …) are flat keys at the top level — the field name is the detector name with spaces replaced by underscores, the value is the number of intervals that triggered the detector: its value was above the detector's `IntThresh` in the `pvqa.cfg` named by `pvqa.config` (or the cell was marked " !"). Only detectors with `PVQA-Flag: yes` in that file are listed; the others only feed the MOS model. Without `pvqa.config`, every detector is listed and counts in each Poor interval where its value is non-zero. `json_report` carries the full internal report and is intended for debugging — most clients can ignore it.
+Top-level fields describe the whole stream; `chunks[]` lists the per-interval reports in chronological order. Each chunk also carries the stream's voice-agent and synthetic-speech estimates as they stood at the chunk's end — their timeline (see [Voice-agent and synthetic-speech estimates](#voice-agent-and-synthetic-speech-estimates)). Detector counters (`Dead_Air`, `Click`, `SNR`, …) are flat keys at the top level — the field name is the detector name with spaces replaced by underscores, the value is the number of intervals that triggered the detector: its value was above the detector's `IntThresh` in the `pvqa.cfg` named by `pvqa.config` (or the cell was marked " !"). Only detectors with `PVQA-Flag: yes` in that file are listed; the others only feed the MOS model. Without `pvqa.config`, every detector is listed and counts in each Poor interval where its value is non-zero. `json_report` carries the full internal report and is intended for debugging — most clients can ignore it.
 
 ### `GET /report` — single interval report
 
@@ -263,6 +268,10 @@ Returns the per-interval report for one specific chunk of a stream.
   "amr_nb_switch_counter":  0,
   "amr_wb_switch_counter":  0,
   "sevana_rfactor":         95,
+  "synthetic_score":        0.61,
+  "agent_score":            0.82,
+  "agent_turns":            6,
+  "agent_class":            "agent",
   "json_report":            "{ … verbose internal JSON … }"
 }
 ```
@@ -711,6 +720,16 @@ The dashboard shows a `🤖 Agent 0.92` chip in the SIP calls list when a party 
 | `synthetic_provisional_score` | an early value of the same score, from about 10 s of speech, clearly less reliable; set only while `synthetic_score` is `null`, and only when vq-core's PVQA config asks for it (`ProvisionalSpeechS`) |
 
 stored in the `synthetic_score` / `synthetic_speech_s` / `synthetic_provisional` columns of `rtpmon_intervals` and `rtpmon_statistics`. The dashboard shows the score on the stream page and in the call page's stream table, as a `🤖` chip from 0.5; a provisional value is shown as `~0.31`, muted, never as a `🤖` chip.
+
+**Timeline per stream.** Both estimates are running values ("so far"), and every interval report keeps the values of its moment, so a stream's history shows how they developed. The synthetic score is the interval row's own; the turn-taking figures of the party **sending** the stream (matched by its `stream_id`; a network-only stream with an all-zero id gets none) are the latest vq-core had sent when the interval report was written, taken from every `TurnTaking` event (not only the ones kept in `rtpmon_turn_taking`), stored in the `agent_score` / `agent_turns` columns of `rtpmon_intervals` and `rtpmon_statistics`. `/streamhistory` chunks and `/report` carry
+
+| Field         | Notes |
+| ------------- | ----- |
+| `agent_score` | 0..1, the sender's turn-taking score at that moment; `null` while the party has too few turns, and when there was no estimate yet |
+| `agent_turns` | the sender's replies counted so far; `null` when there was no estimate yet |
+| `agent_class` | `agent` (score >= 0.7), `human` (<= 0.3), `uncertain`, `unknown` (turns but no score yet), or `null` (no estimate) — the same labels as `/agent_detection` |
+
+Interval rows written by earlier builds have both columns `null`. The stream page draws the two scores as a chart over the stream's time and lists them per chunk in the chunk table.
 
 ### `GET /agent_detection` — human / voice-agent verdict by Call-ID
 
