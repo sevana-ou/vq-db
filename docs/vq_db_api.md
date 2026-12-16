@@ -31,13 +31,11 @@ Several endpoints accept a filter expression for either the in-memory list (`mem
 <sort_field>/<sort_dir>/<page_offset>/<max_count>[/<hex_expression>]
 ```
 
-| Field            | Meaning                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sort_field`     | Column to sort by. Allowed: `start_time` (default), `end_time`, `duration`, `sevana_mos`, `sevana_rfactor`, `network_mos`, `jitter`, `src_ip`, `dst_ip`, `sip_src`, `sip_dst`. |
-| `sort_dir`       | `asc` or `desc`. Default `desc`.                                                                                                                                               |
-| `page_offset`    | Zero-based row offset for paging.                                                                                                                                              |
-| `max_count`      | Page size. Defaults to `dashboard.max-streams` from the YAML config (40).                                                                                                      |
-| `hex_expression` | Optional: a hex-encoded text filter expression (see *Filter expression grammar*).                                                                                              |
+- **`sort_field`**: Column to sort by. Allowed: `start_time` (default), `end_time`, `duration`, `sevana_mos`, `sevana_rfactor`, `network_mos`, `jitter`, `src_ip`, `dst_ip`, `sip_src`, `sip_dst`.
+- **`sort_dir`**: `asc` or `desc`. Default `desc`.
+- **`page_offset`**: Zero-based row offset for paging.
+- **`max_count`**: Page size. Defaults to `dashboard.max-streams` from the YAML config (40).
+- **`hex_expression`**: Optional: a hex-encoded text filter expression (see *Filter expression grammar*).
 
 Slashes inside the filter are escaped as `%2F`. The whole string is then URL-encoded as the `mem_filter` / `db_filter` query value.
 
@@ -45,17 +43,15 @@ Slashes inside the filter are escaped as `%2F`. The whole string is then URL-enc
 
 The optional `hex_expression` payload is a simple boolean/arithmetic expression evaluated per stream. Available variables (for in-memory rows; the database list maps the same names to SQL columns):
 
-| Variable             | Meaning                                                             |
-| -------------------- | ------------------------------------------------------------------- |
-| `start_time`         | Stream start (Unix seconds).                                        |
-| `sevana_mos`         | Sevana MOS for the latest reported chunk.                           |
-| `network_mos`        | Network MOS (G.107 E-model).                                        |
-| `sevana_rfactor`     | Sevana R-factor (0–100).                                            |
-| `jitter`             | Last interval jitter (seconds).                                     |
-| `rtt_delay`          | Round-trip delay (seconds).                                         |
-| `duration`           | Stream duration so far (ms).                                        |
-| `src_ip`, `dst_ip`   | Network endpoints.                                                  |
-| `sip_src`, `sip_dst` | SIP user@host strings (empty if SIP correlation was not available). |
+- **`start_time`**: Stream start (Unix seconds).
+- **`sevana_mos`**: Sevana MOS for the latest reported chunk.
+- **`network_mos`**: Network MOS (G.107 E-model).
+- **`sevana_rfactor`**: Sevana R-factor (0–100).
+- **`jitter`**: Last interval jitter (seconds).
+- **`rtt_delay`**: Round-trip delay (seconds).
+- **`duration`**: Stream duration so far (ms).
+- **`src_ip`, `dst_ip`**: Network endpoints.
+- **`sip_src`, `sip_dst`**: SIP user@host strings (empty if SIP correlation was not available).
 
 Supported operators: arithmetic (`+ - * /`), comparison (`= != < <= > >=`), boolean (`and or not`), parentheses. Example:
 
@@ -94,23 +90,21 @@ The main listing endpoint. The same path serves three behaviors based on the que
 
 #### Query parameters
 
-| Parameter             | Type   | Default | Description                                                          |
-| --------------------- | ------ | ------- | -------------------------------------------------------------------- |
-| `mem_filter`          | string | `""`    | URL-encoded `SearchFilter` for the in-memory list.                   |
-| `db_filter`           | string | `""`    | URL-encoded `SearchFilter` for the database list.                    |
-| `mem_start_timestamp` | int    | —       | Unix seconds; lower bound of the in-memory date window.              |
-| `mem_end_timestamp`   | int    | now     | Unix seconds; upper bound of the in-memory date window.              |
-| `db_start_timestamp`  | int    | —       | Unix seconds; lower bound of the database date window.               |
-| `db_end_timestamp`    | int    | now     | Unix seconds; upper bound of the database date window.               |
-| `sip_callid`          | string | —       | Restrict **both** lists to the streams correlated with this SIP Call-ID (exact match). See *Navigating between calls and streams*. |
-| `action`              | string | —       | See *Paging actions*.                                                |
-| `show_active`         | bool   | `false` | Include the in-memory list (`active_streams`) in the JSON response.  |
-| `show_finished`       | bool   | `false` | Include the database list (`finished_streams`) in the JSON response. |
-| `mem_show_count`      | bool   | `false` | Include the in-memory total count without the list body.             |
-| `db_show_count`       | bool   | `false` | Include the database total count without the list body.              |
-| `download_db`         | bool   | `false` | Stream the database list as CSV (overrides JSON mode).               |
-| `download_active`     | bool   | `false` | Stream the active list as CSV.                                       |
-| `show_detectors`      | bool   | `false` | Include PVQA detector columns in CSV exports.                        |
+- **`mem_filter`** (string, default `""`): URL-encoded `SearchFilter` for the in-memory list.
+- **`db_filter`** (string, default `""`): URL-encoded `SearchFilter` for the database list.
+- **`mem_start_timestamp`** (int): Unix seconds; lower bound of the in-memory date window.
+- **`mem_end_timestamp`** (int, default now): Unix seconds; upper bound of the in-memory date window.
+- **`db_start_timestamp`** (int): Unix seconds; lower bound of the database date window.
+- **`db_end_timestamp`** (int, default now): Unix seconds; upper bound of the database date window.
+- **`sip_callid`** (string): Restrict **both** lists to the streams correlated with this SIP Call-ID (exact match). See *Navigating between calls and streams*.
+- **`action`** (string): See *Paging actions*.
+- **`show_active`** (bool, default `false`): Include the in-memory list (`active_streams`) in the JSON response.
+- **`show_finished`** (bool, default `false`): Include the database list (`finished_streams`) in the JSON response.
+- **`mem_show_count`** (bool, default `false`): Include the in-memory total count without the list body.
+- **`db_show_count`** (bool, default `false`): Include the database total count without the list body.
+- **`download_db`** (bool, default `false`): Stream the database list as CSV (overrides JSON mode).
+- **`download_active`** (bool, default `false`): Stream the active list as CSV.
+- **`show_detectors`** (bool, default `false`): Include PVQA detector columns in CSV exports.
 
 If `download_db` is requested but the database is disabled (`database.engine` is empty), the server responds with HTTP `503` and `Database is not active; cannot export finished streams as CSV.`
 
@@ -175,9 +169,7 @@ Returns the per-chunk timeline plus an aggregated summary for one stream.
 
 #### Query parameters
 
-| Parameter   | Required | Description                               |
-| ----------- | -------- | ----------------------------------------- |
-| `stream_id` | yes      | Stream identifier obtained from `/stats`. |
+- **`stream_id`** (required): Stream identifier obtained from `/stats`.
 
 If `stream_id` is missing the server returns HTTP `503` with `{"error":"Param stream_id is required."}`. If the ID does not match anything in memory or in the database, the response contains `{"error":"bad ref id"}` (also HTTP 503).
 
@@ -242,10 +234,8 @@ Returns the per-interval report for one specific chunk of a stream.
 
 #### Query parameters
 
-| Parameter   | Required | Description                                                               |
-| ----------- | -------- | ------------------------------------------------------------------------- |
-| `stream_id` | yes      | Stream identifier.                                                        |
-| `timestamp` | yes      | `stream_end_time` of the desired chunk (as returned by `/streamhistory`). |
+- **`stream_id`** (required): Stream identifier.
+- **`timestamp`** (required): `stream_end_time` of the desired chunk (as returned by `/streamhistory`).
 
 #### Response
 
@@ -290,25 +280,25 @@ All three endpoints require the database to be enabled. If `database.engine` is 
 
 `event_type` identifies the kind of SIP event; the endpoints also emit a human-readable `*_label` alongside each numeric enum:
 
-| `event_type` | `event_type_label` | Meaning |
-| ------------ | ------------------ | ------- |
-| `1` | `start`    | Call established (a 2xx answered the INVITE). |
-| `2` | `end`      | Call terminated normally (BYE). |
-| `3` | `reinvite` | Mid-call re-INVITE / UPDATE (media renegotiation). |
-| `4` | `failed`   | Call never established (rejected, canceled, or timed out). |
+| `event_type` | `event_type_label` | Meaning                                                    |
+| ------------ | ------------------ | ---------------------------------------------------------- |
+| `1`          | `start`            | Call established (a 2xx answered the INVITE).              |
+| `2`          | `end`              | Call terminated normally (BYE).                            |
+| `3`          | `reinvite`         | Mid-call re-INVITE / UPDATE (media renegotiation).         |
+| `4`          | `failed`           | Call never established (rejected, canceled, or timed out). |
 
 | `direction` | `direction_label` (also `bye_direction_label`) |
-| ----------- | ----------------------------------------------- |
-| `1` | `caller_to_callee` |
-| `2` | `callee_to_caller` |
-| other | `unknown` |
+| ----------- | ---------------------------------------------- |
+| `1`         | `caller_to_callee`                             |
+| `2`         | `callee_to_caller`                             |
+| other       | `unknown`                                      |
 
 | `reason` | `reason_label` |
 | -------- | -------------- |
-| `1` | `rejected` |
-| `2` | `canceled` |
-| `3` | `timeout` |
-| other | `unknown` |
+| `1`      | `rejected`     |
+| `2`      | `canceled`     |
+| `3`      | `timeout`      |
+| other    | `unknown`      |
 
 ### Event object shape
 
@@ -324,12 +314,12 @@ Both `/sip_call` and `/sip_events` return SIP events using the same JSON shape. 
 }
 ```
 
-| `event_type` | Additional keys |
-| ------------ | --------------- |
-| `1` start    | `invite_timestamp`, `setup_code`, `caller`, `callee`, `caller_ua`, `callee_ua`, `caller_codecs`, `callee_codecs` |
-| `2` end      | `duration` (ms), `bye_direction`, `bye_direction_label`, `response_codes` (CSV string) |
-| `3` reinvite | `direction`, `direction_label`, `is_request` (bool), `peer`, `peer_ua`, `peer_codecs` (the renegotiated side) |
-| `4` failed   | `invite_timestamp`, `reason`, `reason_label`, `response_code`, `reason_phrase`, `caller`, `callee` |
+Additional keys by `event_type`:
+
+- **`1` start**: `invite_timestamp`, `setup_code`, `caller`, `callee`, `caller_ua`, `callee_ua`, `caller_codecs`, `callee_codecs`
+- **`2` end**: `duration` (ms), `bye_direction`, `bye_direction_label`, `response_codes` (CSV string)
+- **`3` reinvite**: `direction`, `direction_label`, `is_request` (bool), `peer`, `peer_ua`, `peer_codecs` (the renegotiated side)
+- **`4` failed**: `invite_timestamp`, `reason`, `reason_label`, `response_code`, `reason_phrase`, `caller`, `callee`
 
 ### `GET /sip_calls` — aggregated call list
 
@@ -337,14 +327,12 @@ Folds the raw events into one summary row per `call_id`, most-recently-active fi
 
 #### Query parameters
 
-| Parameter         | Type   | Default                              | Description |
-| ----------------- | ------ | ------------------------------------ | ----------- |
-| `start_timestamp` | int    | —                                    | Lower bound (Unix **ms**) on event timestamps. |
-| `end_timestamp`   | int    | —                                    | Upper bound (Unix **ms**) on event timestamps. |
-| `call_id`         | string | —                                    | Restrict the result to a single SIP Call-ID (exact match). URL-encode it; the server URI-decodes the value. Handy to fetch the summary of one specific call. |
-| `limit`           | int    | `dashboard.max-streams` (40)         | Page size; values `<= 0` fall back to `50`. |
-| `offset`          | int    | `0`                                  | Zero-based row offset; negatives are clamped to `0`. |
-| `filter`          | string | —                                    | Filter expression over the per-call row (see [FILTER.md §9](FILTER.md#9-go-port-additions-substring-match-and-sip-calls-filter)), e.g. `callee ~ "9070000205" && sevana_mos < 3.8`. A bad expression returns `200` with an `error` field, `total_calls_count: 0` and no calls. |
+- **`start_timestamp`** (int): Lower bound (Unix **ms**) on event timestamps.
+- **`end_timestamp`** (int): Upper bound (Unix **ms**) on event timestamps.
+- **`call_id`** (string): Restrict the result to a single SIP Call-ID (exact match). URL-encode it; the server URI-decodes the value. Handy to fetch the summary of one specific call.
+- **`limit`** (int, default `dashboard.max-streams` (40)): Page size; values `<= 0` fall back to `50`.
+- **`offset`** (int, default `0`): Zero-based row offset; negatives are clamped to `0`.
+- **`filter`** (string): Filter expression over the per-call row (see [FILTER.md §9](FILTER.md#9-go-port-additions-substring-match-and-sip-calls-filter)), e.g. `callee ~ "9070000205" && sevana_mos < 3.8`. A bad expression returns `200` with an `error` field, `total_calls_count: 0` and no calls.
 
 A call is included if any of its events falls within the `[start_timestamp, end_timestamp]` window. When `call_id` is given, `total_calls_count` is `1` if the call exists and `0` otherwise.
 
@@ -381,9 +369,7 @@ Returns every recorded event for a single `call_id`, in chronological order.
 
 #### Query parameters
 
-| Parameter | Required | Description |
-| --------- | -------- | ----------- |
-| `call_id` | yes      | The SIP Call-ID. URL-encode it; the server URI-decodes the value. |
+- **`call_id`** (required): The SIP Call-ID. URL-encode it; the server URI-decodes the value.
 
 If `call_id` is missing the server returns HTTP `503` with `{"error":"Param call_id is required."}`. An unknown `call_id` is not an error — it yields an empty `events` array with `event_count: 0`.
 
@@ -418,13 +404,11 @@ Returns individual SIP events across all calls, most-recent first (ordered by `e
 
 #### Query parameters
 
-| Parameter         | Type | Default                      | Description |
-| ----------------- | ---- | ---------------------------- | ----------- |
-| `type`            | int  | — (all types)                | Restrict to one `event_type` (`1`..`4`). |
-| `start_timestamp` | int  | —                            | Lower bound (Unix **ms**). |
-| `end_timestamp`   | int  | —                            | Upper bound (Unix **ms**). |
-| `limit`           | int  | `dashboard.max-streams` (40) | Page size; values `<= 0` fall back to `50`. |
-| `offset`          | int  | `0`                          | Zero-based row offset; negatives are clamped to `0`. |
+- **`type`** (int, default: all types): Restrict to one `event_type` (`1`..`4`).
+- **`start_timestamp`** (int): Lower bound (Unix **ms**).
+- **`end_timestamp`** (int): Upper bound (Unix **ms**).
+- **`limit`** (int, default `dashboard.max-streams` (40)): Page size; values `<= 0` fall back to `50`.
+- **`offset`** (int, default `0`): Zero-based row offset; negatives are clamped to `0`.
 
 #### Response
 
@@ -563,28 +547,26 @@ No parameters. Only `GET` is accepted.
 
 #### Field reference
 
-| Path | Meaning |
-| ---- | ------- |
-| `core_available` | `false` until the first `instance_statistics` message has been received from `vq-core` (e.g. the bus is down or the probe has just started). When `false` the `core` object is empty. |
-| `core.capturers[]` | One entry per capture device on `vq-core`. The packet counters (`packets_total`, `packets_rtp`, `packets_sip`, `packets_truncated`) are cumulative since the `vq-core` process started. The NIC-level capture-loss counters (`packets_dropped_hw` — dropped by NIC HW when RX queues are full, `packets_erroneous` — erroneous packets/ierrors, `mbuf_alloc_failed` — RX mbuf allocation failures) are populated only on the DPDK capture path and stay `0` on libpcap/HEP. |
-| `core.hep` | Same shape as a `capturers[]` entry, populated when a HEP listener is configured on `vq-core`. |
-| `core.active_decoder_counter` | Decoder slots currently busy in `vq-core`. |
-| `core.active_audio_decoder_counter` | Audio decoder slots currently busy in `vq-core` (subset of `active_decoder_counter`). |
-| `core.total_decoder_counter` | Decoder slots used in total since the `vq-core` process started. Resets when `vq-core` restarts. |
-| `core.pvqa_instance_counter` | Number of PVQA analyser instances currently running in `vq-core`. Present only when `vq-core` is built with PVQA support. |
-| `core.pvqa_processed_seconds` | Total seconds of audio decoded and fed to PVQA since `vq-core` started. |
-| `core.sip_call_counter` | Live `SipManager` Call objects in `vq-core` right now. A value that keeps climbing while decoders stay flat flags Call objects that are never released (e.g. calls with no BYE). |
-| `core.resip_message_counter` / `core.resip_sip_message_counter` | Live reSIProcate object counts (leak indicators); the second is the SIP-specific subset. |
-| `core.mem_allocated_bytes` / `core.mem_heap_size` / `core.mem_pageheap_free_bytes` | tcmalloc memory figures in bytes (live usage / total mapped / free-but-retained). All `0` when `vq-core` is not built against tcmalloc. |
-| `core.mem_alloc_count` / `core.mem_free_count` | Cumulative tcmalloc allocation / free call counts since `vq-core` started; a widening gap indicates live objects (and possible leaks). Both `0` unless `vq-core` is built against tcmalloc **and** running with allocation tracking (`track-allocations`) enabled. |
-| `core.mem_allocs_per_sec` / `core.mem_frees_per_sec` | Allocator load: tcmalloc allocation / free rate over the last sampling interval. Same gating as `mem_alloc_count` — `0` unless `track-allocations` is enabled. |
-| `core.cpu_user_seconds` / `core.cpu_system_seconds` | Cumulative CPU time (user / kernel) consumed by the `vq-core` process, in seconds. |
-| `core.cpu_usage_percent` | `vq-core` CPU utilisation over the last sampling interval (100% = one fully-busy core). |
-| `core.uptime` | Seconds since `vq-core` started. |
-| `live.active_streams` | Streams currently held in `vq-db`'s in-memory map (i.e. seen `stream_start` but no `stream_finish` yet). |
-| `live.session_started` / `session_finished` | Streams observed by **`vq-db`** since `vq-db` itself started. Resets when `vq-db` restarts; not necessarily equal to `core.total_decoder_counter` (different reset point and different observer). |
-| `historical.good_mos_threshold` | The configured threshold applied to **both** `good_sevana_count` and `good_network_count` (see `dashboard.good-mos-threshold` in the YAML — default `3.6`). Echoed so clients can label charts without re-reading config. |
-| `historical.1h` / `24h` | Aggregates over the matching trailing window from `rtpmon_statistics`. `stream_count` is the row count; `good_sevana_count` is rows with `sevana_mos >= good_mos_threshold`; `good_network_count` is rows with `network_mos >= good_mos_threshold`; `with_sevana_mos` is rows with a non-null `sevana_mos` (i.e. PVQA actually ran). `avg.duration` is in seconds. The two `good_*` counts can differ — Sevana MOS reflects measured audio quality from PVQA, while Network MOS is the G.107 E-model estimate from transport metrics. |
+- **`core_available`**: `false` until the first `instance_statistics` message has been received from `vq-core` (e.g. the bus is down or the probe has just started). When `false` the `core` object is empty.
+- **`core.capturers[]`**: One entry per capture device on `vq-core`. The packet counters (`packets_total`, `packets_rtp`, `packets_sip`, `packets_truncated`) are cumulative since the `vq-core` process started. The NIC-level capture-loss counters (`packets_dropped_hw` — dropped by NIC HW when RX queues are full, `packets_erroneous` — erroneous packets/ierrors, `mbuf_alloc_failed` — RX mbuf allocation failures) are populated only on the DPDK capture path and stay `0` on libpcap/HEP.
+- **`core.hep`**: Same shape as a `capturers[]` entry, populated when a HEP listener is configured on `vq-core`.
+- **`core.active_decoder_counter`**: Decoder slots currently busy in `vq-core`.
+- **`core.active_audio_decoder_counter`**: Audio decoder slots currently busy in `vq-core` (subset of `active_decoder_counter`).
+- **`core.total_decoder_counter`**: Decoder slots used in total since the `vq-core` process started. Resets when `vq-core` restarts.
+- **`core.pvqa_instance_counter`**: Number of PVQA analyser instances currently running in `vq-core`. Present only when `vq-core` is built with PVQA support.
+- **`core.pvqa_processed_seconds`**: Total seconds of audio decoded and fed to PVQA since `vq-core` started.
+- **`core.sip_call_counter`**: Live `SipManager` Call objects in `vq-core` right now. A value that keeps climbing while decoders stay flat flags Call objects that are never released (e.g. calls with no BYE).
+- **`core.resip_message_counter` / `core.resip_sip_message_counter`**: Live reSIProcate object counts (leak indicators); the second is the SIP-specific subset.
+- **`core.mem_allocated_bytes` / `core.mem_heap_size` / `core.mem_pageheap_free_bytes`**: tcmalloc memory figures in bytes (live usage / total mapped / free-but-retained). All `0` when `vq-core` is not built against tcmalloc.
+- **`core.mem_alloc_count` / `core.mem_free_count`**: Cumulative tcmalloc allocation / free call counts since `vq-core` started; a widening gap indicates live objects (and possible leaks). Both `0` unless `vq-core` is built against tcmalloc **and** running with allocation tracking (`track-allocations`) enabled.
+- **`core.mem_allocs_per_sec` / `core.mem_frees_per_sec`**: Allocator load: tcmalloc allocation / free rate over the last sampling interval. Same gating as `mem_alloc_count` — `0` unless `track-allocations` is enabled.
+- **`core.cpu_user_seconds` / `core.cpu_system_seconds`**: Cumulative CPU time (user / kernel) consumed by the `vq-core` process, in seconds.
+- **`core.cpu_usage_percent`**: `vq-core` CPU utilisation over the last sampling interval (100% = one fully-busy core).
+- **`core.uptime`**: Seconds since `vq-core` started.
+- **`live.active_streams`**: Streams currently held in `vq-db`'s in-memory map (i.e. seen `stream_start` but no `stream_finish` yet).
+- **`live.session_started` / `session_finished`**: Streams observed by **`vq-db`** since `vq-db` itself started. Resets when `vq-db` restarts; not necessarily equal to `core.total_decoder_counter` (different reset point and different observer).
+- **`historical.good_mos_threshold`**: The configured threshold applied to **both** `good_sevana_count` and `good_network_count` (see `dashboard.good-mos-threshold` in the YAML — default `3.6`). Echoed so clients can label charts without re-reading config.
+- **`historical.1h` / `24h`**: Aggregates over the matching trailing window from `rtpmon_statistics`. `stream_count` is the row count; `good_sevana_count` is rows with `sevana_mos >= good_mos_threshold`; `good_network_count` is rows with `network_mos >= good_mos_threshold`; `with_sevana_mos` is rows with a non-null `sevana_mos` (i.e. PVQA actually ran). `avg.duration` is in seconds. The two `good_*` counts can differ — Sevana MOS reflects measured audio quality from PVQA, while Network MOS is the G.107 E-model estimate from transport metrics.
 
 #### Configuration
 
@@ -598,10 +580,8 @@ dashboard:
 
 `GET /call_audio?call_id=<Call-ID>[&layout=stereo]` returns the call as one WAV: the stored audio of every RTP stream of the call (`rtpmon_audio`, so only streams vq-core decoded and published audio for), each laid on the call's timeline by its capture timestamps, and mixed.
 
-| Parameter | Notes |
-| --------- | ----- |
-| `call_id` | required; the SIP Call-ID, as in `/sip_calls` |
-| `layout`  | `mono` (default): all streams summed. `stereo`: the stream that starts first on the left channel, the second on the right, further ones alternating |
+- **`call_id`**: required; the SIP Call-ID, as in `/sip_calls`
+- **`layout`**: `mono` (default): all streams summed. `stereo`: the stream that starts first on the left channel, the second on the right, further ones alternating
 
 16-bit PCM at 16 kHz when the stored audio is at a multiple of it (vq-core stores 48 kHz), otherwise at the lowest stored rate. Served with HTTP range support, so a player can seek. `404` when no stream of the call has audio; `413` for a call longer than 4 hours. For a call in progress it holds what has arrived so far. A stretch a stream has no audio for (a gap of more than 0.3 s between its stored pieces) is silence. The streams are aligned by vq-core's capture clock, to within the few tens of milliseconds its decoder runs behind the wire; it is what a recorder at the probe would have heard, not what either party heard.
 
@@ -611,12 +591,10 @@ The dashboard's call page plays it in a "Call recording" card (with downloads, m
 
 vq-db can turn the stored audio of a stream into text. It does not run a speech model itself: it sends the audio to an external speech-to-text service through the OpenAI-compatible `POST /v1/audio/transcriptions` (multipart `file`, `response_format`, optional `model` / `language`, optional bearer key). Providers that serve it:
 
-| Provider | `url` | `model` | Notes |
-| -------- | ----- | ------- | ----- |
-| vq-transcribe (self-hosted NVIDIA Parakeet; repo `sevana_ou/vq-transcribe`) | `http://127.0.0.1:9000/v1/audio/transcriptions` | ignored | audio stays on your hosts; timed lines |
-| OpenAI | `https://api.openai.com/v1/audio/transcriptions` | `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` | `api-key` required; `whisper-1` gives timed lines, the gpt-4o models one line per piece (they refuse `verbose_json`, vq-db falls back to `json`) |
-| Groq | `https://api.groq.com/openai/v1/audio/transcriptions` | `whisper-large-v3-turbo` | `api-key` required |
-| NVIDIA Parakeet NIM | the container's `/v1/audio/transcriptions` | | |
+- **vq-transcribe (self-hosted NVIDIA Parakeet; repo `sevana_ou/vq-transcribe`)**: `url`: `http://127.0.0.1:9000/v1/audio/transcriptions`; `model`: ignored. Audio stays on your hosts; timed lines.
+- **OpenAI**: `url`: `https://api.openai.com/v1/audio/transcriptions`; `model`: `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`. `api-key` required; `whisper-1` gives timed lines, the gpt-4o models one line per piece (they refuse `verbose_json`, vq-db falls back to `json`).
+- **Groq**: `url`: `https://api.groq.com/openai/v1/audio/transcriptions`; `model`: `whisper-large-v3-turbo`. `api-key` required.
+- **NVIDIA Parakeet NIM**: `url`: the container's `/v1/audio/transcriptions`.
 
 **Off by default**: nothing leaves vq-db unless the transcriber is enabled. Sending audio to an external provider sends call content out of your network.
 
@@ -646,9 +624,7 @@ The dashboard shows a "Transcript" card on the stream page, and on the SIP call 
 
 ### `GET /transcript` — a stream's transcript
 
-| Parameter | Required | Description |
-| --------- | -------- | ----------- |
-| `link_id` | yes      | The stream id (`stream_id` in `/stats`). |
+- **`link_id`** (required): The stream id (`stream_id` in `/stats`).
 
 ```json
 {
@@ -713,21 +689,17 @@ The dashboard shows a `🤖 Agent 0.92` chip in the SIP calls list when a party 
 
 **Synthetic speech score** (PVQA, per decoded stream; needs the `Synthetic Speech` section in vq-core's PVQA config): `/stats` rows (active and finished), `/streamhistory` and `/report` carry
 
-| Field                | Notes                                                                                   |
-| -------------------- | --------------------------------------------------------------------------------------- |
-| `synthetic_score`    | 0..1, likelihood that the stream's speech is synthetic; `null` until it holds about 20 s of speech, and when vq-core did not run the analysis |
-| `synthetic_speech_s` | seconds of speech the score rests on; `null` when vq-core did not run the analysis      |
-| `synthetic_provisional_score` | an early value of the same score, from about 10 s of speech, clearly less reliable; set only while `synthetic_score` is `null`, and only when vq-core's PVQA config asks for it (`ProvisionalSpeechS`) |
+- **`synthetic_score`**: 0..1, likelihood that the stream's speech is synthetic; `null` until it holds about 20 s of speech, and when vq-core did not run the analysis
+- **`synthetic_speech_s`**: seconds of speech the score rests on; `null` when vq-core did not run the analysis
+- **`synthetic_provisional_score`**: an early value of the same score, from about 10 s of speech, clearly less reliable; set only while `synthetic_score` is `null`, and only when vq-core's PVQA config asks for it (`ProvisionalSpeechS`)
 
 stored in the `synthetic_score` / `synthetic_speech_s` / `synthetic_provisional` columns of `rtpmon_intervals` and `rtpmon_statistics`. The dashboard shows the score on the stream page and in the call page's stream table, as a `🤖` chip from 0.5; a provisional value is shown as `~0.31`, muted, never as a `🤖` chip.
 
 **Timeline per stream.** Both estimates are running values ("so far"), and every interval report keeps the values of its moment, so a stream's history shows how they developed. The synthetic score is the interval row's own; the turn-taking figures of the party **sending** the stream (matched by its `stream_id`; a network-only stream with an all-zero id gets none) are the latest vq-core had sent when the interval report was written, taken from every `TurnTaking` event (not only the ones kept in `rtpmon_turn_taking`), stored in the `agent_score` / `agent_turns` columns of `rtpmon_intervals` and `rtpmon_statistics`. `/streamhistory` chunks and `/report` carry
 
-| Field         | Notes |
-| ------------- | ----- |
-| `agent_score` | 0..1, the sender's turn-taking score at that moment; `null` while the party has too few turns, and when there was no estimate yet |
-| `agent_turns` | the sender's replies counted so far; `null` when there was no estimate yet |
-| `agent_class` | `agent` (score >= 0.7), `human` (<= 0.3), `uncertain`, `unknown` (turns but no score yet), or `null` (no estimate) — the same labels as `/agent_detection` |
+- **`agent_score`**: 0..1, the sender's turn-taking score at that moment; `null` while the party has too few turns, and when there was no estimate yet
+- **`agent_turns`**: the sender's replies counted so far; `null` when there was no estimate yet
+- **`agent_class`**: `agent` (score >= 0.7), `human` (<= 0.3), `uncertain`, `unknown` (turns but no score yet), or `null` (no estimate) — the same labels as `/agent_detection`
 
 Interval rows written by earlier builds have both columns `null`. The stream page draws the two scores as a chart over the stream's time and lists them per chunk in the chunk table.
 
@@ -763,19 +735,19 @@ A list saved on the admin panel replaces the config file's (stored in `rtpmon_pr
 
 ### Event types
 
-| `type`                    | When                                                                  | Volume |
-| ------------------------- | --------------------------------------------------------------------- | ------ |
-| `call.started`            | A SIP call is established (vq-core `SipCallStart`).                   | one per call |
-| `call.failed`             | A call attempt failed: rejected, canceled, timed out.                 | one per attempt |
-| `call.ended`              | BYE, or the dialog timed out.                                         | one per call |
-| `call.updated`            | re-INVITE / UPDATE.                                                   | few |
-| `call.health`             | vq-core's call-level verdict (one-way audio, asymmetries, …).         | one or a few per call |
-| `call.agent_detection`    | The turn-taking estimate of a party changed (score, turns, reply gaps, …), and the final estimate. | up to ~1 a second per call |
-| `stream.started`          | An RTP stream started. Sent with the stream's first report (about 10 s later), once its SIP call is known. | one per stream |
-| `stream.report`           | Every interval report (MOS, R-factor, loss, jitter, …).               | one every ~10 s per stream |
-| `stream.quality`          | An interval's MOS fell below `dashboard.good-mos-threshold` (`state: "poor"`), or rose back to it + 0.1 (`"good"`). Sevana MOS when decoded, else network MOS. | on change |
-| `stream.synthetic_speech` | The synthetic speech score, its provisional value or the speech it rests on changed, and the stream's last value. Streams vq-core analysed only. | up to one per report |
-| `stream.ended`            | The stream's final report; `reason: "ghost"` when vq-db closed it (no end seen within `server.ghost-stream-timeout`, or vq-core restarted). | one per stream |
+Each type, with how often it is sent in brackets:
+
+- **`call.started`** (one per call): A SIP call is established (vq-core `SipCallStart`).
+- **`call.failed`** (one per attempt): A call attempt failed: rejected, canceled, timed out.
+- **`call.ended`** (one per call): BYE, or the dialog timed out.
+- **`call.updated`** (few): re-INVITE / UPDATE.
+- **`call.health`** (one or a few per call): vq-core's call-level verdict (one-way audio, asymmetries, …).
+- **`call.agent_detection`** (up to ~1 a second per call): The turn-taking estimate of a party changed (score, turns, reply gaps, …), and the final estimate.
+- **`stream.started`** (one per stream): An RTP stream started. Sent with the stream's first report (about 10 s later), once its SIP call is known.
+- **`stream.report`** (one every ~10 s per stream): Every interval report (MOS, R-factor, loss, jitter, …).
+- **`stream.quality`** (on change): An interval's MOS fell below `dashboard.good-mos-threshold` (`state: "poor"`), or rose back to it + 0.1 (`"good"`). Sevana MOS when decoded, else network MOS.
+- **`stream.synthetic_speech`** (up to one per report): The synthetic speech score, its provisional value or the speech it rests on changed, and the stream's last value. Streams vq-core analysed only.
+- **`stream.ended`** (one per stream): The stream's final report; `reason: "ghost"` when vq-db closed it (no end seen within `server.ghost-stream-timeout`, or vq-core restarted).
 
 The human / voice-agent and synthetic-speech figures are unvalidated cues (see [Voice-agent and synthetic-speech estimates](#voice-agent-and-synthetic-speech-estimates)).
 
@@ -783,13 +755,11 @@ The human / voice-agent and synthetic-speech figures are unvalidated cues (see [
 
 `POST <url>` with `Content-Type: application/json` and:
 
-| Header           | Value |
-| ---------------- | ----- |
-| `X-VQ-Event`     | the event type |
-| `X-VQ-Delivery`  | the event id (also `id` in the body; the same event sent to two subscriptions has the same id) |
-| `X-VQ-Signature` | with a secret: `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` |
-| `Authorization`  | the subscription's value, when set |
-| `User-Agent`     | `vq-db/<version>` |
+- **`X-VQ-Event`**: the event type
+- **`X-VQ-Delivery`**: the event id (also `id` in the body; the same event sent to two subscriptions has the same id)
+- **`X-VQ-Signature`**: with a secret: `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`
+- **`Authorization`**: the subscription's value, when set
+- **`User-Agent`**: `vq-db/<version>`
 
 Verify the signature over the raw body, before parsing it, and reject old `t` values to stop replays:
 
@@ -832,18 +802,18 @@ Any `2xx` answer is success; anything else, a timeout or a redirect (not followe
 
 Stream events also carry **`stream`**: `{ "link_id", "src_ip", "src_port", "dst_ip", "dst_port", "ssrc" }` (`link_id` is the `/streamhistory` and `/audio` id).
 
-| `type` | `data` fields besides `sip` (and `stream`) |
-| ------ | ------------------------------------------ |
-| `call.started` | `timestamp_ms`, `invite_timestamp_ms`, `post_dial_delay_ms`, `setup_code`, `from_codecs`, `to_codecs` |
-| `call.failed`  | `timestamp_ms`, `invite_timestamp_ms`, `reason` (`rejected` / `canceled` / `timeout` / `unknown`), `response_code`, `reason_phrase` |
-| `call.ended`   | `timestamp_ms`, `duration_ms`, `has_bye` (false: timed out), `bye_direction` (`caller_to_callee` / `callee_to_caller` / `unknown`), `response_codes` |
-| `call.updated` | `timestamp_ms`, `is_request`, `direction`, `updated_peer` `{aor, user_agent, codecs}` |
-| `call.health`  | `timestamp_ms`, `stream_count`, `healthy`, `warnings` `[{code, tag, explanation, stream_ids}]` (as in `/sip_call`) |
-| `call.agent_detection` | `timestamp_ms`, `final`, `parties` (below) |
-| `stream.started` | `timestamp_ms` (when vq-core detected the stream) |
-| `stream.report` / `stream.ended` | the report's figures, named as in `/stats`: `start_ms`, `end_ms`, `duration` (ms), `codec`, `sevana_mos`, `network_mos` (`null` when not measured), `sevana_rfactor`, `jitter`, `rtt_delay`, `rtp_packet_counter`, `lost_packet_counter`, `illegal_packet_counter`, `packet_loss_percent`, `duration_audio`, `dtx_sid` / `dtx_count` / `dtx_total`, `silence_ratio`, `synthetic_score`, `synthetic_speech_s`, `synthetic_provisional_score`; `stream.report` adds `interval_start_ms` (the report's interval is `interval_start_ms`..`end_ms`), `stream.ended` adds `reason` (`final` / `ghost`) |
-| `stream.quality` | `state` (`poor` / `good`), `mos`, `mos_source` (`sevana_mos` / `network_mos`), `threshold`, `metrics` (as `stream.report`) |
-| `stream.synthetic_speech` | `final`, `synthetic_score` (`null` until about 20 s of speech), `synthetic_speech_s`, `synthetic_provisional_score` (when vq-core sends one), `previous_score` |
+`data` fields besides `sip` (and `stream`), by `type`:
+
+- **`call.started`**: `timestamp_ms`, `invite_timestamp_ms`, `post_dial_delay_ms`, `setup_code`, `from_codecs`, `to_codecs`
+- **`call.failed`**: `timestamp_ms`, `invite_timestamp_ms`, `reason` (`rejected` / `canceled` / `timeout` / `unknown`), `response_code`, `reason_phrase`
+- **`call.ended`**: `timestamp_ms`, `duration_ms`, `has_bye` (false: timed out), `bye_direction` (`caller_to_callee` / `callee_to_caller` / `unknown`), `response_codes`
+- **`call.updated`**: `timestamp_ms`, `is_request`, `direction`, `updated_peer` `{aor, user_agent, codecs}`
+- **`call.health`**: `timestamp_ms`, `stream_count`, `healthy`, `warnings` `[{code, tag, explanation, stream_ids}]` (as in `/sip_call`)
+- **`call.agent_detection`**: `timestamp_ms`, `final`, `parties` (below)
+- **`stream.started`**: `timestamp_ms` (when vq-core detected the stream)
+- **`stream.report` / `stream.ended`**: the report's figures, named as in `/stats`: `start_ms`, `end_ms`, `duration` (ms), `codec`, `sevana_mos`, `network_mos` (`null` when not measured), `sevana_rfactor`, `jitter`, `rtt_delay`, `rtp_packet_counter`, `lost_packet_counter`, `illegal_packet_counter`, `packet_loss_percent`, `duration_audio`, `dtx_sid` / `dtx_count` / `dtx_total`, `silence_ratio`, `synthetic_score`, `synthetic_speech_s`, `synthetic_provisional_score`; `stream.report` adds `interval_start_ms` (the report's interval is `interval_start_ms`..`end_ms`), `stream.ended` adds `reason` (`final` / `ghost`)
+- **`stream.quality`**: `state` (`poor` / `good`), `mos`, `mos_source` (`sevana_mos` / `network_mos`), `threshold`, `metrics` (as `stream.report`)
+- **`stream.synthetic_speech`**: `final`, `synthetic_score` (`null` until about 20 s of speech), `synthetic_speech_s`, `synthetic_provisional_score` (when vq-core sends one), `previous_score`
 
 `call.agent_detection` parties: each party's turn-taking figures (as `turn_taking.parties` in `/sip_call`), plus `score` (`null` while `has_score` is false), `previous_score` (the party's score in the previous event, `null` when none) and `class`: `agent` (score ≥ 0.7), `human` (≤ 0.3), `uncertain` between, `unknown` without a score.
 
@@ -882,21 +852,23 @@ alarm:
 
 `name`, `counter`, `limit`, `interval` and `command` are the keys the C++ vq-db documented; existing configurations keep working. A rule needs a `limit` and at least one of `command` / `webhook`; an invalid rule is logged and skipped.
 
-| `counter`         | Measured over                       | Value                                                         | Default `op` | `filter` |
-| ----------------- | ----------------------------------- | ------------------------------------------------------------- | ------------ | -------- |
-| `network_mos`     | finished streams in the window      | average network MOS                                           | below        | streams  |
-| `sevana_mos`      | streams PVQA analysed               | average Sevana MOS                                            | below        | streams  |
-| `r_factor`        | streams PVQA analysed               | average Sevana R-factor                                       | below        | streams  |
-| `packet_loss`     | finished streams                    | lost / expected packets, %                                    | above        | streams  |
-| `jitter`          | finished streams                    | average jitter, ms                                            | above        | streams  |
-| `duration`        | finished streams                    | average stream duration, s                                    | below        | streams  |
-| `silent_streams`  | streams PVQA analysed               | % carrying only silence (the dashboard's 🔇 rule)             | above        | streams  |
-| `call_health`     | calls vq-core judged in the window  | % with a call-health warning (or with `code`)                 | above        | SIP calls |
-| `failed_calls`    | calls set up or failed in the window| % that failed                                                 | above        | SIP calls |
-| `agent_calls`     | calls with a turn-taking score in the window | % in which a party scores `score` or more as a voice agent (default 0.7) | above | SIP calls |
-| `synthetic_streams` | finished streams with a synthetic speech score | % scoring `score` or more (default 0.5)             | above        | streams  |
-| `capture_drops`   | vq-core's capture                   | packets dropped in the window (hardware/kernel + DPDK buffers) | above       | —        |
-| `free_disk_space` | the database's filesystem           | free share, 0..1                                              | below        | —        |
+| `counter`           | Measured over                  | Value                                           | Default `op` | `filter`  |
+| ------------------- | ------------------------------ | ----------------------------------------------- | ------------ | --------- |
+| `network_mos`       | finished streams               | average network MOS                             | below        | streams   |
+| `sevana_mos`        | streams PVQA analysed          | average Sevana MOS                              | below        | streams   |
+| `r_factor`          | streams PVQA analysed          | average Sevana R-factor                         | below        | streams   |
+| `packet_loss`       | finished streams               | lost / expected packets, %                      | above        | streams   |
+| `jitter`            | finished streams               | average jitter, ms                              | above        | streams   |
+| `duration`          | finished streams               | average stream duration, s                      | below        | streams   |
+| `silent_streams`    | streams PVQA analysed          | % carrying only silence (the 🔇 rule)            | above        | streams   |
+| `call_health`       | calls vq-core judged           | % with a call-health warning (or with `code`)   | above        | SIP calls |
+| `failed_calls`      | calls set up or failed         | % that failed                                   | above        | SIP calls |
+| `agent_calls`       | calls with a turn-taking score | % with a party at `score` or more (default 0.7) | above        | SIP calls |
+| `synthetic_streams` | streams with a synthetic score | % scoring `score` or more (default 0.5)         | above        | streams   |
+| `capture_drops`     | vq-core's capture              | packets dropped (hardware/kernel + DPDK)        | above        | —         |
+| `free_disk_space`   | the database's filesystem      | free share, 0..1                                | below        | —         |
+
+Every counter is measured over the rule's window (`interval`). `agent_calls` counts a call when a party scores `score` or more as a voice agent; `capture_drops` adds the hardware / kernel drops and the DPDK buffer drops.
 
 Stream filters use the `/stats` grammar, SIP calls filters the `/sip_calls` one (`caller`, `callee`, `status`, …).
 
@@ -920,9 +892,7 @@ Stream filters use the `/stats` grammar, SIP calls filters the `/sip_calls` one 
 
 ### `GET /alarms` — alarm rules and recent state changes
 
-| Parameter | Type | Default | Description |
-| --------- | ---- | ------- | ----------- |
-| `limit`   | int  | `50`    | Number of recent events (1–1000). |
+- **`limit`** (int, default `50`): Number of recent events (1–1000).
 
 ```json
 {
@@ -1023,9 +993,7 @@ curl http://localhost:9126/instance_list
 
 ## Error responses
 
-| HTTP code | When                                                                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `200`     | Successful response, body is JSON (or CSV in download mode).                                                                                                                                |
-| `404`     | Path does not match any handler and no static file exists.                                                                                                                                  |
-| `501`     | The request method is not `GET`.                                                                                                                                                            |
-| `503`     | An exception was thrown while processing — body is usually `{"error": "<message>"}`. Common cases: missing required parameter, unknown `stream_id`, database disabled when CSV export is requested. A few cases (e.g. the SIP endpoints when the database is disabled) return a plain-text body such as `Database is not active.`. |
+- **`200`**: Successful response, body is JSON (or CSV in download mode).
+- **`404`**: Path does not match any handler and no static file exists.
+- **`501`**: The request method is not `GET`.
+- **`503`**: An exception was thrown while processing — body is usually `{"error": "<message>"}`. Common cases: missing required parameter, unknown `stream_id`, database disabled when CSV export is requested. A few cases (e.g. the SIP endpoints when the database is disabled) return a plain-text body such as `Database is not active.`.
