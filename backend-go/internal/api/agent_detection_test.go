@@ -58,7 +58,7 @@ func TestAgentDetectionValidation(t *testing.T) {
 			t.Errorf("%s: code %d", path, code)
 		}
 	}
-	if code, body := getText(t, app, "/agent_detection?format=text"); code != 422 || body != "unknown" {
+	if code, body := getText(t, app, "/agent_detection?format=text"); code != 422 || body != "error" {
 		t.Errorf("text error: %d %q", code, body)
 	}
 }
@@ -66,9 +66,12 @@ func TestAgentDetectionValidation(t *testing.T) {
 func TestAgentDetectionUnknownCall(t *testing.T) {
 	app, _, _ := agentDetectionApp(t)
 	code, body := getJSON(t, app, "/agent_detection?call_id=nope")
-	if code != 200 || body["call_state"] != "unknown" || body["status"] != "none" || body["class"] != "unknown" ||
-		body["party"] != nil || body["score"] != nil || len(body["parties"].([]any)) != 0 {
+	if code != 404 || body["call_state"] != "unknown" || body["status"] != "none" || body["class"] != "error" ||
+		body["error"] == nil || body["party"] != nil || body["score"] != nil || len(body["parties"].([]any)) != 0 {
 		t.Errorf("code=%d body=%v", code, body)
+	}
+	if code, body := getText(t, app, "/agent_detection?call_id=nope&format=text"); code != 404 || body != "error" {
+		t.Errorf("text: %d %q", code, body)
 	}
 }
 
@@ -76,7 +79,7 @@ func TestAgentDetectionRunningCallWithoutEstimate(t *testing.T) {
 	app, w, _ := agentDetectionApp(t)
 	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
 	_, body := getJSON(t, app, "/agent_detection?call_id=c1")
-	if body["call_state"] != "running" || body["status"] != "none" || body["class"] != "unknown" {
+	if body["call_state"] != "running" || body["status"] != "none" || body["class"] != "unknown" || body["error"] != nil {
 		t.Errorf("body=%v", body)
 	}
 }
@@ -113,8 +116,8 @@ func TestAgentDetectionPartyIP(t *testing.T) {
 		"10.0.0.1":      {"human", 0.0},
 		"10.0.0.2":      {"agent", 1.0},
 		"10.0.0.2:5000": {"agent", 1.0},
-		"10.0.0.2:5001": {"unknown", nil},
-		"10.9.9.9":      {"unknown", nil},
+		"10.0.0.2:5001": {"error", nil},
+		"10.9.9.9":      {"error", nil},
 	}
 	for ip, want := range cases {
 		_, body := getJSON(t, app, "/agent_detection?call_id=c1&party_ip="+ip)
@@ -270,5 +273,51 @@ func TestAgentDetectionWaitCapAndClientGone(t *testing.T) {
 	app.Handler().ServeHTTP(rec, req)
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("request outlived its client: %v", d)
+	}
+}
+
+func TestAgentDetectionSyntheticScore(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 5000, Parties: ttParties(0.1, 0.92, 4)})
+	party := func(body map[string]any, i int) map[string]any { return body["parties"].([]any)[i].(map[string]any) }
+
+	// No report of either stream yet: the keys are there, null.
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1")
+	if v, ok := body["synthetic_score"]; !ok || v != nil {
+		t.Errorf("top level without reports: %v", body)
+	}
+	if v, ok := party(body, 1)["synthetic_score"]; !ok || v != nil || party(body, 1)["synthetic_speech_s"] != nil {
+		t.Errorf("party without reports: %v", party(body, 1))
+	}
+
+	callee := model.MediaStreamId{SrcIP: "10.0.0.2", SrcPort: 5000, DstIP: "10.0.0.1", DstPort: 4000, SSRC: 2, LinkID: "s-callee"}
+	caller := model.MediaStreamId{SrcIP: "10.0.0.1", SrcPort: 4000, DstIP: "10.0.0.2", DstPort: 5000, SSRC: 1, LinkID: "s-caller"}
+	early, later, final, provisional := 0.4, 0.7, 0.65, 0.3
+	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 10000, HasSynthetic: true, SyntheticScore: &early, SyntheticSpeechS: 21})
+	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 20000, HasSynthetic: true, SyntheticScore: &later, SyntheticSpeechS: 30})
+	w.AddInterval(model.StreamReport{StreamID: caller, EndMs: 20000, HasSynthetic: true, SyntheticProvisional: &provisional, SyntheticSpeechS: 12})
+
+	// The latest interval report of each stream; the class is still the
+	// turn-taking one.
+	_, body = getJSON(t, app, "/agent_detection?call_id=c1")
+	if body["class"] != "agent" || body["synthetic_score"] != 0.7 {
+		t.Errorf("live: %v", body)
+	}
+	if p := party(body, 1); p["synthetic_score"] != 0.7 || p["synthetic_speech_s"] != 30.0 || p["synthetic_provisional_score"] != nil {
+		t.Errorf("callee live: %v", p)
+	}
+	if p := party(body, 0); p["synthetic_score"] != nil || p["synthetic_speech_s"] != 12.0 || p["synthetic_provisional_score"] != 0.3 {
+		t.Errorf("caller live: %v", p)
+	}
+	// With party_ip the top-level score is that party's.
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c1&party_ip=10.0.0.1"); body["class"] != "human" || body["synthetic_score"] != nil {
+		t.Errorf("party_ip: %v", body)
+	}
+
+	// A finished stream answers its final report.
+	w.AddFinal(model.StreamReport{StreamID: callee, EndMs: 30000, FullReport: true, HasSynthetic: true, SyntheticScore: &final, SyntheticSpeechS: 41})
+	_, body = getJSON(t, app, "/agent_detection?call_id=c1")
+	if p := party(body, 1); p["synthetic_score"] != 0.65 || p["synthetic_speech_s"] != 41.0 {
+		t.Errorf("callee final: %v", p)
 	}
 }

@@ -36,6 +36,11 @@ const (
 	callStateFailed  = "failed"
 )
 
+// classError is the class of a request that cannot be answered: a bad
+// parameter, a database failure, a Call-ID no call is known by, a party_ip no
+// party of the call sends from. "unknown" is left for "not measured yet".
+const classError = "error"
+
 // agentDetectionQuery is a parsed GET /agent_detection request.
 type agentDetectionQuery struct {
 	callID   string
@@ -65,6 +70,19 @@ func (r agentDetectionResult) decisive() bool {
 	return r.callState == callStateEnded || r.callState == callStateFailed
 }
 
+// fault tells why the request cannot be answered about this call, "" when it
+// can. A call is unknown while neither a SIP event nor an estimate of it is
+// stored: a wrong Call-ID, but also a call that is not answered yet.
+func (r agentDetectionResult) fault(q agentDetectionQuery) string {
+	if !r.has && r.callState == callStateUnknown {
+		return "no call is known by this call_id: a wrong Call-ID, a call that is not answered yet, or one vq-core does not capture"
+	}
+	if q.partyIP != "" && r.party < 0 && len(r.estimate.Parties) >= 2 {
+		return "no party of the call sends RTP from party_ip"
+	}
+	return ""
+}
+
 // agentDetection serves GET /agent_detection: the human / voice-agent verdict
 // of one SIP call by its Call-ID, from vq-core's turn-taking estimate, live
 // while the call runs. See docs/AGENT_DETECTION_INTEGRATION.md.
@@ -72,7 +90,7 @@ func (a *App) agentDetection(w http.ResponseWriter, r *http.Request) {
 	q, msg := parseAgentDetectionQuery(r)
 	if msg != "" {
 		if q.text {
-			writeText(w, http.StatusUnprocessableEntity, model.ClassUnknown)
+			writeText(w, http.StatusUnprocessableEntity, classError)
 			return
 		}
 		httpError(w, http.StatusUnprocessableEntity, msg)
@@ -84,17 +102,26 @@ func (a *App) agentDetection(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if q.text {
-			writeText(w, http.StatusServiceUnavailable, model.ClassUnknown)
+			writeText(w, http.StatusServiceUnavailable, classError)
 			return
 		}
 		httpError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
+	status, fault := http.StatusOK, res.fault(q)
+	if fault != "" {
+		status, res.class = http.StatusNotFound, classError
+	}
 	if q.text {
-		writeText(w, http.StatusOK, res.class)
+		writeText(w, status, res.class)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.agentDetectionJSON(q, res))
+	body := a.agentDetectionJSON(q, res)
+	body["error"] = nil
+	if fault != "" {
+		body["error"] = fault
+	}
+	writeJSON(w, status, body)
 }
 
 func parseAgentDetectionQuery(r *http.Request) (agentDetectionQuery, string) {
@@ -313,8 +340,13 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 		}
 		body["timestamp"] = res.estimate.Timestamp
 		body["age_ms"] = max(agentDetectionNow()-res.estimate.Timestamp, 0)
+		synth := a.partySynthetic(res.estimate.Parties)
 		for _, p := range res.estimate.Parties {
-			parties = append(parties, turnTakingPartyJSON(p))
+			m := turnTakingPartyJSON(p)
+			for k, v := range synth[p.StreamID] {
+				m[k] = v
+			}
+			parties = append(parties, m)
 		}
 	}
 	if res.party >= 0 {
@@ -325,8 +357,50 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 			body["score"] = p.Score
 		}
 	}
+	body["synthetic_score"] = nil
+	if res.party >= 0 {
+		body["synthetic_score"] = parties[res.party]["synthetic_score"]
+	}
 	body["parties"] = parties
 	return body
+}
+
+// The voice figures of a party in /agent_detection: PVQA's synthetic speech
+// score of its stream. They take no part in the class.
+var syntheticKeys = map[string]string{
+	"synthetic_score":             "synthetic_score",
+	"synthetic_speech_s":          "synthetic_speech_s",
+	"synthetic_provisional_score": "synthetic_provisional",
+}
+
+// partySynthetic reads the synthetic speech figures of the parties' streams,
+// keyed by stream id: the final report of a finished stream, or else its
+// latest interval report. A stream without a report, and any stream when the
+// database fails, has them all nil: they never fail the request.
+func (a *App) partySynthetic(parties []model.TurnTakingParty) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	for _, p := range parties {
+		m := map[string]any{}
+		for k := range syntheticKeys {
+			m[k] = nil
+		}
+		out[p.StreamID] = m
+		if p.StreamID == "" {
+			continue
+		}
+		for _, table := range []string{"rtpmon_statistics", "rtpmon_intervals"} {
+			rows, err := queryRows(a.deps.DB, "select synthetic_score, synthetic_speech_s, synthetic_provisional from "+
+				table+" where link_id = ? order by end_timestamp desc limit 1", p.StreamID)
+			if err != nil || len(rows) == 0 {
+				continue
+			}
+			for k, col := range syntheticKeys {
+				m[k] = rows[0][col]
+			}
+			break
+		}
+	}
+	return out
 }
 
 func turnTakingPartyJSON(p model.TurnTakingParty) map[string]any {

@@ -187,7 +187,11 @@ construction (the writer lives on the bus goroutine).
   from `state.TurnTakingCache` (fed by `ingest.Pipeline` on every event,
   unthrottled, no DB write), then the DB; `wait=` long-polls on the cache's
   `Changed()` channel, `party_ip=` picks the party by RTP source,
-  `format=text` returns the bare word for Asterisk `CURL()`. `Stream.synthetic_speech` lands in the
+  a request that cannot be answered gives the class `error` (`classError`: unknown
+  Call-ID or unmatched `party_ip` 404, bad parameter 422, database 503), so
+  `unknown` only means "not measured yet";
+  `format=text` returns the bare word for Asterisk `CURL()`; the JSON adds each
+  party's `synthetic_score` (from its stream's reports by `link_id`; not part of the class). `Stream.synthetic_speech` lands in the
   `synthetic_score` / `synthetic_speech_s` report columns. Alarm counters
   `agent_calls` and `synthetic_streams` (rule key `score`) measure them.
 - `internal/api/mix.go` — the call recording (`GET /call_audio`): the stored audio
