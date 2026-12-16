@@ -6,24 +6,26 @@ How a PBX or dialer asks vq-db, during a call, whether the other party sounds li
 
 The turn-taking estimate of one SIP call, reduced to a verdict that a PBX can branch on, **live while the call runs**. It answers from an in-memory copy of vq-core's latest `TurnTaking` event (updated about once a second, unlike the stored copy's 5 s), then from `rtpmon_turn_taking` (finished calls, or after a vq-db restart). Like the rest of the read API it needs no authentication.
 
-| Parameter   | Notes |
-| ----------- | ----- |
-| `call_id`   | required; the SIP Call-ID, exact match (URL-encode the `@`) |
-| `wait`      | optional, seconds (decimals allowed, at most 60): hold the request until the verdict is `agent` or `human`, the estimate is final, the call ends or fails, or the time runs out; then answer what is known. Default 0: answer at once |
-| `min_turns` | optional; a party with fewer turns than this counts as `unknown` (default 0: whenever vq-core gives a score) |
-| `party_ip`  | optional; take the verdict from the party whose RTP **source** is this address: an IP (`10.0.0.2`, `2001:db8::2`) or `ip:port` (`[2001:db8::2]:5000` for IPv6). Without it, the highest-scoring party is taken, as the dashboard's 🤖 chip does. A `party_ip` that matches neither party of the call gives `error` (`unknown` while only one party is seen) |
-| `format`    | `json` (default) or `text`: the bare class, no newline, `text/plain` |
+The shortest request names only the call: `GET /agent_detection?call_id=<Call-ID>`. Parameters:
+
+- **`call_id`** (required): the SIP Call-ID, exact match. URL-encode it (the `@`).
+- **`format`** (optional): `json` (default) or `text`. `text` answers the bare class word, no newline, as `text/plain`.
+- **`wait`** (optional): seconds to hold the request, decimals allowed, at most 60. The answer comes as soon as the verdict is `agent` or `human`, the estimate is final, or the call ends or fails; otherwise when the time runs out, with what is known then. Default 0: answer at once.
+- **`min_turns`** (optional): a party with fewer turns than this counts as `unknown`. Default 0: whenever vq-core gives a score.
+- **`party_ip`** (optional): take the verdict from the party whose RTP **source** is this address: an IP (`10.0.0.2`, `2001:db8::2`) or `ip:port` (`[2001:db8::2]:5000` for IPv6). Without it the highest-scoring party is taken, as the dashboard's 🤖 chip does. An address that matches neither party of the call gives `error` (`unknown` while only one party is seen).
 
 `class` is `agent` (score ≥ 0.7), `human` (≤ 0.3), `uncertain` between, or `unknown`: no estimate yet, no score yet (`has_score` false, or the party's audio is `not_analysable`), or under `min_turns`. `unknown` always means "this call is known, its verdict is not measured yet".
 
 `class` is `error` when the request cannot be answered, so that a wrong setup does not look like a call still being measured:
 
-| Case | Status | JSON |
-| --- | --- | --- |
-| No call is known by `call_id`: no SIP event and no estimate of it is stored | `404` | the usual body with `class: "error"`, `call_state: "unknown"` and the reason in `error` |
-| `party_ip` is given, both parties are known and neither sends from it | `404` | the usual body with `class: "error"` and the reason in `error` |
-| A missing `call_id` or a bad parameter | `422` | `{"detail": "…"}` |
-| The database fails | `503` | `{"detail": "…"}` |
+| Case                             | Status | Body                          |
+| -------------------------------- | ------ | ----------------------------- |
+| No call is known by `call_id`    | `404`  | usual JSON, reason in `error` |
+| `party_ip` matches neither party | `404`  | usual JSON, reason in `error` |
+| Missing `call_id`, bad parameter | `422`  | `{"detail": "…"}`             |
+| The database fails               | `503`  | `{"detail": "…"}`             |
+
+"No call is known" means that no SIP event and no estimate of the call is stored; the body then also has `call_state: "unknown"`. The `party_ip` case applies once both parties are known and neither sends from the address.
 
 With `format=text` the body is the bare word `error` in all four. vq-db learns of a call when it is **answered** (vq-core's call-start event), so a correct Call-ID also answers `error` while the call still rings; with `wait=` the request holds on until the call appears or the wait runs out. An `error` that lasts into the conversation is a wrong Call-ID (another SIP leg than the one vq-core captures) or a call vq-core does not see.
 
@@ -59,33 +61,36 @@ The score comes from conversation timing, so it needs several exchanges: roughly
 
 ## Asterisk
 
-A dialplan step, with the callee's RTP address as `party_ip`:
+The shortest dialplan step asks by the channel's SIP Call-ID and gets one word back:
 
 ```
 same => n,Set(VQ_CALLID=${CHANNEL(pjsip,call-id)})
-same => n,Set(VQ_RTP=${CHANNEL(rtp,dest)})
-same => n,Set(VQ_RESULT=${CURL(http://vq-db:9146/agent_detection?format=text&wait=20&min_turns=3&call_id=${URIENCODE(${VQ_CALLID})}&party_ip=${CUT(VQ_RTP,:,1)})})
-same => n,GotoIf($["${VQ_RESULT}"="human"]?agent)
-same => n,GotoIf($["${VQ_RESULT}"="agent"]?machine)
-same => n,Goto(agent)                                ; uncertain / unknown / error
+same => n,Set(VQ_CLASS=${CURL(http://vq-db:9146/agent_detection?format=text&call_id=${URIENCODE(${VQ_CALLID})})})
+same => n,GotoIf($["${VQ_CLASS}" = "agent"]?machine)
 ```
 
-`CHANNEL(rtp,dest)` is the remote RTP address Asterisk sends to (`ip:port`); `CUT` (which takes a variable name) keeps the IPv4 address, since the remote's port may differ from the one it sends from. For IPv6, pass `${URIENCODE(${VQ_RTP})}` whole instead. The Call-ID must be that of the SIP leg vq-core captures. The channel waits silently in `CURL()` until the answer comes.
-
-### Reading the JSON answer
-
-Without `format=text` the answer is the JSON above, and `JSON_DECODE()` (module `func_json`) reads it. This is the way to the voice score and the error reason, which the text answer does not carry:
+The same with the JSON answer, read by `JSON_DECODE()` (module `func_json`). JSON is the way to the voice score and the error reason, which the text answer does not carry:
 
 ```
-same => n,Set(VQ_JSON=${CURL(http://vq-db:9146/agent_detection?wait=20&min_turns=3&call_id=${URIENCODE(${VQ_CALLID})}&party_ip=${CUT(VQ_RTP,:,1)})})
+same => n,Set(VQ_CALLID=${CHANNEL(pjsip,call-id)})
+same => n,Set(VQ_JSON=${CURL(http://vq-db:9146/agent_detection?call_id=${URIENCODE(${VQ_CALLID})})})
 same => n,Set(VQ_CLASS=${JSON_DECODE(VQ_JSON,class)})
 same => n,Set(VQ_VOICE=${JSON_DECODE(VQ_JSON,synthetic_score)})
 same => n,Set(VQ_ERROR=${JSON_DECODE(VQ_JSON,error)})
-same => n,GotoIf($["${VQ_CLASS}" = "agent" & "${VQ_VOICE}" != "" & 0${VQ_VOICE} >= 0.6]?machine)
-same => n,Goto(agent)                                ; anything else
+same => n,GotoIf($["${VQ_CLASS}" = "agent"]?machine)
 ```
 
-This example treats the call as a machine only when the timing says `agent` **and** the voice scores 0.6 or more, which is stricter than the text example above; many TTS voices score lower, so drop the voice condition to act on timing alone.
+Both answer at once with what is known at that moment, so ask during the conversation (again after some seconds, or from a `PERIODIC_HOOK`), not once at answer. The Call-ID must be that of the SIP leg vq-core captures. Everything but `agent` should leave the call alone.
+
+Optional parameters go on the same URL:
+
+- `&wait=20` holds the channel silently in `CURL()` until there is a verdict, for up to 20 s.
+- `&min_turns=3` ignores a party until it has three turns.
+- `&party_ip=${CUT(VQ_RTP,:,1)}` after `Set(VQ_RTP=${CHANNEL(rtp,dest)})` judges the remote party only. `CHANNEL(rtp,dest)` is the remote RTP address Asterisk sends to (`ip:port`); `CUT`, which takes a variable name, keeps the IPv4 address, since the remote's port may differ from the one it sends from. For IPv6 pass `${URIENCODE(${VQ_RTP})}` whole.
+
+To also require a synthetic-sounding voice, test the voice score with the class: `$["${VQ_CLASS}" = "agent" & "${VQ_VOICE}" != "" & 0${VQ_VOICE} >= 0.6]`. That is stricter; many TTS voices score lower.
+
+Notes on the JSON form:
 
 - `JSON_DECODE` takes the **name** of the variable (`VQ_JSON`, not `${VQ_JSON}`). `core show function JSON_DECODE` tells whether an Asterisk has it; one that does not stays on `format=text`.
 - A JSON `null` and a missing key both read as an empty string, so test for empty before comparing a number: the voice score is `null` for the first 20 s of a party's speech. Numbers arrive in full precision (`0.69999999999999996` for 0.7), fine for `>=` but not for string equality.
