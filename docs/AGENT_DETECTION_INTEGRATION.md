@@ -72,6 +72,29 @@ same => n,Goto(agent)                                ; uncertain / unknown / err
 
 `CHANNEL(rtp,dest)` is the remote RTP address Asterisk sends to (`ip:port`); `CUT` (which takes a variable name) keeps the IPv4 address, since the remote's port may differ from the one it sends from. For IPv6, pass `${URIENCODE(${VQ_RTP})}` whole instead. The Call-ID must be that of the SIP leg vq-core captures. The channel waits silently in `CURL()` until the answer comes.
 
+### Reading the JSON answer
+
+Without `format=text` the answer is the JSON above, and `JSON_DECODE()` (module `func_json`) reads it. This is the way to the voice score and the error reason, which the text answer does not carry:
+
+```
+same => n,Set(VQ_JSON=${CURL(http://vq-db:9146/agent_detection?wait=20&min_turns=3&call_id=${URIENCODE(${VQ_CALLID})}&party_ip=${CUT(VQ_RTP,:,1)})})
+same => n,Set(VQ_CLASS=${JSON_DECODE(VQ_JSON,class)})
+same => n,Set(VQ_VOICE=${JSON_DECODE(VQ_JSON,synthetic_score)})
+same => n,Set(VQ_ERROR=${JSON_DECODE(VQ_JSON,error)})
+same => n,GotoIf($["${VQ_CLASS}" = "agent" & "${VQ_VOICE}" != "" & 0${VQ_VOICE} >= 0.6]?machine)
+same => n,Goto(agent)                                ; anything else
+```
+
+This example treats the call as a machine only when the timing says `agent` **and** the voice scores 0.6 or more, which is stricter than the text example above; many TTS voices score lower, so drop the voice condition to act on timing alone.
+
+- `JSON_DECODE` takes the **name** of the variable (`VQ_JSON`, not `${VQ_JSON}`). `core show function JSON_DECODE` tells whether an Asterisk has it; one that does not stays on `format=text`.
+- A JSON `null` and a missing key both read as an empty string, so test for empty before comparing a number: the voice score is `null` for the first 20 s of a party's speech. Numbers arrive in full precision (`0.69999999999999996` for 0.7), fine for `>=` but not for string equality.
+- A nested value is a dotted path, array items by index: `${JSON_DECODE(VQ_JSON,parties.0.synthetic_score)}`, `parties.1.synthetic_provisional_score`; `${JSON_DECODE(VQ_JSON,parties,,c)}` is the number of parties. The third argument changes the separator.
+- `CURL()` returns the body of a 404 too, so `class` is `error` and `error` holds the reason for an unknown Call-ID. When vq-db cannot be reached `VQ_JSON` is empty and so is every field.
+- The answer is about 1.2 KB for a two-party call, within Asterisk's variable size.
+
+Checked on Asterisk 20.6 against vq-db 2.8.8: finished and running calls, an unknown Call-ID, `null` fields and the nested paths. The early voice value is rough: on one human call a party's `synthetic_provisional_score` read 0.64 at 17-19 s of speech and its `synthetic_score` 0.33 at 23 s, so do not act on the provisional value alone.
+
 ## Implementation
 
 - `backend-go/internal/api/agent_detection.go`: the handler (parameters, party choice, long poll, JSON / text answers).
