@@ -340,14 +340,20 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 		}
 		body["timestamp"] = res.estimate.Timestamp
 		body["age_ms"] = max(agentDetectionNow()-res.estimate.Timestamp, 0)
-		synth := a.partySynthetic(res.estimate.Parties)
-		for _, p := range res.estimate.Parties {
-			m := turnTakingPartyJSON(p)
-			for k, v := range synth[p.StreamID] {
-				m[k] = v
-			}
-			parties = append(parties, m)
+	}
+	// Before vq-core's first estimate the call's streams stand in for the
+	// parties, so that their voice figures can be read from the start.
+	list := res.estimate.Parties
+	if !res.has {
+		list = a.callStreamParties(q.callID)
+	}
+	synth := a.partySynthetic(list)
+	for _, p := range list {
+		m := turnTakingPartyJSON(p)
+		for k, v := range synth[p.StreamID] {
+			m[k] = v
 		}
+		parties = append(parties, m)
 	}
 	if res.party >= 0 {
 		p := res.estimate.Parties[res.party]
@@ -363,6 +369,26 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 	}
 	body["parties"] = parties
 	return body
+}
+
+// callStreamParties lists the call's stored streams as parties without
+// turn-taking figures, in stream order; none when the database fails.
+func (a *App) callStreamParties(callID string) []model.TurnTakingParty {
+	rows, err := queryRows(a.deps.DB, "select link_id, src_ip, src_port, dst_ip, dst_port, ssrc from rtpmon_streams"+
+		" where sip_callid = ? order by stream_id", callID)
+	if err != nil {
+		return nil
+	}
+	var out []model.TurnTakingParty
+	for _, r := range rows {
+		out = append(out, model.TurnTakingParty{
+			StreamID:    getStr(r, "link_id"),
+			Source:      net.JoinHostPort(getStr(r, "src_ip"), strconv.FormatInt(getI64(r, "src_port"), 10)),
+			Destination: net.JoinHostPort(getStr(r, "dst_ip"), strconv.FormatInt(getI64(r, "dst_port"), 10)),
+			SSRC:        uint32(getI64(r, "ssrc")),
+		})
+	}
+	return out
 }
 
 // The voice figures of a party in /agent_detection: PVQA's synthetic speech

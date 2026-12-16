@@ -321,3 +321,28 @@ func TestAgentDetectionSyntheticScore(t *testing.T) {
 		t.Errorf("callee final: %v", p)
 	}
 }
+
+func TestAgentDetectionStreamsBeforeEstimate(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	callee := model.MediaStreamId{SrcIP: "10.0.0.2", SrcPort: 5000, DstIP: "10.0.0.1", DstPort: 4000, SSRC: 2, LinkID: "s-callee"}
+	provisional := 0.8
+	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 10000, SipCallID: "c1", HasSynthetic: true, SyntheticProvisional: &provisional, SyntheticSpeechS: 11})
+
+	// No estimate yet: the stream is listed with its voice figures.
+	_, body := getJSON(t, app, "/agent_detection?call_id=c1")
+	parties := body["parties"].([]any)
+	if body["status"] != "none" || body["class"] != "unknown" || body["party"] != nil || len(parties) != 1 {
+		t.Fatalf("body=%v", body)
+	}
+	p := parties[0].(map[string]any)
+	if p["stream_id"] != "s-callee" || p["source"] != "10.0.0.2:5000" || p["has_score"] != false || p["class"] != "unknown" ||
+		p["synthetic_provisional_score"] != 0.8 || p["synthetic_speech_s"] != 11.0 || p["synthetic_score"] != nil {
+		t.Errorf("party=%v", p)
+	}
+	// The estimate's parties replace it.
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 5000, Parties: ttParties(0.1, 0.92, 4)})
+	if _, body := getJSON(t, app, "/agent_detection?call_id=c1"); len(body["parties"].([]any)) != 2 || body["status"] != "live" {
+		t.Errorf("with estimate: %v", body)
+	}
+}
