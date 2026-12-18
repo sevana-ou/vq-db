@@ -424,3 +424,51 @@ func TestAgentDetectionClassFromVoice(t *testing.T) {
 		t.Errorf("under min_turns: %v", body)
 	}
 }
+
+// format=parties answers every party's own class, joined by "/".
+func TestAgentDetectionPartiesFormat(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	text := func(query string) (int, string) {
+		t.Helper()
+		return getText(t, app, "/agent_detection?call_id=c1&format=parties"+query)
+	}
+
+	// Call known, no party yet: the call's class.
+	if code, body := text(""); code != 200 || body != "unknown" {
+		t.Errorf("no parties: %d %q", code, body)
+	}
+
+	// One party scored human, the other has no score.
+	parties := ttParties(0.1, 0, 3)
+	parties[1].HasScore = false
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 20000, Parties: parties})
+	if _, body := text(""); body != "human/unknown" {
+		t.Errorf("one scored: %q", body)
+	}
+	if _, body := getText(t, app, "/agent_detection?call_id=c1&format=text"); body != "human" {
+		t.Errorf("format=text keeps the call's single class: %q", body)
+	}
+	_, js := getJSON(t, app, "/agent_detection?call_id=c1")
+	if cl, _ := js["classes"].([]any); len(cl) != 2 || cl[0] != "human" || cl[1] != "unknown" {
+		t.Errorf("json classes: %v", js["classes"])
+	}
+
+	// min_turns applies per party; party_ip picks one.
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 30000, Parties: ttParties(0.1, 0.9, 3)})
+	if _, body := text(""); body != "human/agent" {
+		t.Errorf("both scored: %q", body)
+	}
+	if _, body := text("&min_turns=4"); body != "unknown/unknown" {
+		t.Errorf("under min_turns: %q", body)
+	}
+	if _, body := text("&party_ip=10.0.0.2"); body != "agent" {
+		t.Errorf("party_ip: %q", body)
+	}
+	if code, body := text("&party_ip=10.9.9.9"); code != 404 || body != "error" {
+		t.Errorf("unmatched party_ip: %d %q", code, body)
+	}
+	if code, body := getText(t, app, "/agent_detection?call_id=nope&format=parties"); code != 404 || body != "error" {
+		t.Errorf("unknown call: %d %q", code, body)
+	}
+}

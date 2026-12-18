@@ -48,6 +48,9 @@ type agentDetectionQuery struct {
 	minTurns uint32
 	partyIP  string
 	text     bool
+	// perParty (format=parties): the text answer is every party's class,
+	// joined by "/" in the order of parties.
+	perParty bool
 }
 
 // What a class rests on (class_source).
@@ -127,6 +130,10 @@ func (a *App) agentDetection(w http.ResponseWriter, r *http.Request) {
 		status, res.class = http.StatusNotFound, classError
 	}
 	if q.text {
+		if q.perParty && fault == "" {
+			writeText(w, status, a.partyClassText(q, &res))
+			return
+		}
 		writeText(w, status, res.class)
 		return
 	}
@@ -148,8 +155,10 @@ func parseAgentDetectionQuery(r *http.Request) (agentDetectionQuery, string) {
 	case "", "json":
 	case "text":
 		q.text = true
+	case "parties":
+		q.text, q.perParty = true, true
 	default:
-		return q, "format must be json or text"
+		return q, "format must be json, text or parties"
 	}
 	if q.callID == "" {
 		return q, "call_id is required"
@@ -456,12 +465,55 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 			body["score"] = p.Score
 		}
 	}
+	body["classes"] = partyClasses(list, synth, q)
 	body["synthetic_score"] = nil
 	if res.party >= 0 {
 		body["synthetic_score"] = parties[res.party]["synthetic_score"]
 	}
 	body["parties"] = parties
 	return body
+}
+
+// partyClass is one party's own verdict, by the rules of the call's: its
+// turn-taking class once it has a score and min_turns turns, else "agent"
+// when its voice sounds synthetic, else "unknown".
+func partyClass(p model.TurnTakingParty, voice map[string]any, q agentDetectionQuery) string {
+	if p.HasScore && p.Turns >= q.minTurns {
+		return p.Class()
+	}
+	if v, _, ok := voiceValue(voice); ok && v >= model.SyntheticAgentThreshold {
+		return model.ClassAgent
+	}
+	return model.ClassUnknown
+}
+
+// partyClasses lists every party's verdict in the order of parties; with
+// party_ip only that party's.
+func partyClasses(parties []model.TurnTakingParty, voice []map[string]any, q agentDetectionQuery) []string {
+	want := partyAddr(q.partyIP)
+	out := []string{}
+	for i, p := range parties {
+		if q.partyIP != "" && !partyMatches(p.Source, want) {
+			continue
+		}
+		var v map[string]any
+		if i < len(voice) {
+			v = voice[i]
+		}
+		out = append(out, partyClass(p, v, q))
+	}
+	return out
+}
+
+// partyClassText is the format=parties answer: the parties' classes joined
+// by "/" ("human/unknown"), or the call's class while no party is known.
+func (a *App) partyClassText(q agentDetectionQuery, res *agentDetectionResult) string {
+	a.answeredParties(q, res)
+	classes := partyClasses(res.parties, res.voice, q)
+	if len(classes) == 0 {
+		return res.class
+	}
+	return strings.Join(classes, "/")
 }
 
 // callStreamParties lists the call's stored streams as parties without

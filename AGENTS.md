@@ -190,7 +190,8 @@ construction (the writer lives on the bus goroutine).
   a request that cannot be answered gives the class `error` (`classError`: unknown
   Call-ID or unmatched `party_ip` 404, bad parameter 422, database 503), so
   `unknown` only means "not measured yet";
-  `format=text` returns the bare word for Asterisk `CURL()`; the JSON adds each
+  `format=text` returns the bare word for Asterisk `CURL()`, `format=parties`
+  each party's own class joined by `/` (`human/unknown`; JSON `classes`); the JSON adds each
   party's `synthetic_score` (from its stream's reports by `link_id`; not part of the class). `Stream.synthetic_speech` lands in the
   `synthetic_score` / `synthetic_speech_s` report columns. Alarm counters
   `agent_calls` and `synthetic_streams` (rule key `score`) measure them.
