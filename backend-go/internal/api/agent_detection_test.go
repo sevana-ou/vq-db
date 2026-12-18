@@ -329,10 +329,12 @@ func TestAgentDetectionStreamsBeforeEstimate(t *testing.T) {
 	provisional := 0.8
 	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 10000, SipCallID: "c1", HasSynthetic: true, SyntheticProvisional: &provisional, SyntheticSpeechS: 11})
 
-	// No estimate yet: the stream is listed with its voice figures.
+	// No estimate yet: the stream is listed with its voice figures, and its
+	// synthetic-sounding voice already gives the class.
 	_, body := getJSON(t, app, "/agent_detection?call_id=c1")
 	parties := body["parties"].([]any)
-	if body["status"] != "none" || body["class"] != "unknown" || body["party"] != nil || len(parties) != 1 {
+	if body["status"] != "none" || body["class"] != "agent" || body["class_source"] != "synthetic_provisional" ||
+		body["party"] != 0.0 || body["score"] != nil || body["turns"] != 0.0 || len(parties) != 1 {
 		t.Fatalf("body=%v", body)
 	}
 	p := parties[0].(map[string]any)
@@ -344,5 +346,81 @@ func TestAgentDetectionStreamsBeforeEstimate(t *testing.T) {
 	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 5000, Parties: ttParties(0.1, 0.92, 4)})
 	if _, body := getJSON(t, app, "/agent_detection?call_id=c1"); len(body["parties"].([]any)) != 2 || body["status"] != "live" {
 		t.Errorf("with estimate: %v", body)
+	}
+}
+
+// While turn taking has no score, a synthetic-sounding voice answers "agent";
+// any other voice says nothing, and a turn-taking score takes over.
+func TestAgentDetectionClassFromVoice(t *testing.T) {
+	app, w, cache := agentDetectionApp(t)
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
+	callee := model.MediaStreamId{SrcIP: "10.0.0.2", SrcPort: 5000, DstIP: "10.0.0.1", DstPort: 4000, SSRC: 2, LinkID: "s-callee"}
+	caller := model.MediaStreamId{SrcIP: "10.0.0.1", SrcPort: 4000, DstIP: "10.0.0.2", DstPort: 5000, SSRC: 1, LinkID: "s-caller"}
+	get := func(query string) (map[string]any, string) {
+		t.Helper()
+		_, body := getJSON(t, app, "/agent_detection?call_id=c1"+query)
+		_, text := getText(t, app, "/agent_detection?call_id=c1&format=text"+query)
+		if body["class"] != text {
+			t.Errorf("%q: json class %v, text %q", query, body["class"], text)
+		}
+		return body, text
+	}
+
+	// Speech, but no value yet; then a provisional value that reads human.
+	w.AddInterval(model.StreamReport{StreamID: caller, EndMs: 10000, SipCallID: "c1", HasSynthetic: true, SyntheticSpeechS: 5})
+	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 10000, SipCallID: "c1", HasSynthetic: true, SyntheticSpeechS: 5})
+	if body, _ := get(""); body["class"] != "unknown" || body["class_source"] != nil || body["party"] != nil {
+		t.Errorf("no value: %v", body)
+	}
+	low, high, score := 0.05, 0.75, 0.66
+	w.AddInterval(model.StreamReport{StreamID: caller, EndMs: 20000, SipCallID: "c1", HasSynthetic: true, SyntheticProvisional: &low, SyntheticSpeechS: 11})
+	if body, _ := get(""); body["class"] != "unknown" || body["class_source"] != nil {
+		t.Errorf("low provisional: %v", body)
+	}
+
+	// The callee's provisional value sounds synthetic.
+	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 20000, SipCallID: "c1", HasSynthetic: true, SyntheticProvisional: &high, SyntheticSpeechS: 11})
+	body, text := get("")
+	if text != "agent" || body["class_source"] != "synthetic_provisional" || body["party"] != 1.0 ||
+		body["score"] != nil || body["synthetic_score"] != nil || body["status"] != "none" {
+		t.Errorf("provisional: %v", body)
+	}
+	if body, _ := get("&party_ip=10.0.0.1"); body["class"] != "unknown" || body["party"] != nil {
+		t.Errorf("party_ip of the human-sounding party: %v", body)
+	}
+	if body, _ := get("&party_ip=10.0.0.2"); body["class"] != "agent" || body["party"] != 1.0 {
+		t.Errorf("party_ip of the synthetic-sounding party: %v", body)
+	}
+	// A waiting request returns on it.
+	started := time.Now()
+	if body, _ := get("&wait=5"); body["class"] != "agent" || time.Since(started) > 2*time.Second {
+		t.Errorf("wait: %v after %v", body, time.Since(started))
+	}
+
+	// An estimate without a score keeps the voice class; the party index is
+	// then that of the estimate's party.
+	noScore := []model.TurnTakingParty{
+		{StreamID: "s-callee", Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000", Turns: 2},
+		{StreamID: "s-caller", Source: "10.0.0.1:4000", Destination: "10.0.0.2:5000", Turns: 2},
+	}
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 21000, Parties: noScore})
+	if body, _ := get(""); body["class"] != "agent" || body["party"] != 0.0 || body["turns"] != 2.0 || body["status"] != "live" {
+		t.Errorf("estimate without a score: %v", body)
+	}
+
+	// The full score replaces the provisional value.
+	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 30000, SipCallID: "c1", HasSynthetic: true, SyntheticScore: &score, SyntheticSpeechS: 21})
+	if body, _ := get(""); body["class"] != "agent" || body["class_source"] != "synthetic" || body["synthetic_score"] != 0.66 {
+		t.Errorf("full score: %v", body)
+	}
+
+	// A turn-taking score takes over, whatever it says; under min_turns the
+	// voice answers again.
+	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 31000, Parties: ttParties(0.1, 0.2, 3)})
+	if body, _ := get(""); body["class"] != "human" || body["class_source"] != "turn_taking" {
+		t.Errorf("turn taking: %v", body)
+	}
+	if body, _ := get("&min_turns=5"); body["class"] != "agent" || body["class_source"] != "synthetic" || body["party"] != 1.0 {
+		t.Errorf("under min_turns: %v", body)
 	}
 }

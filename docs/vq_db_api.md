@@ -748,7 +748,7 @@ Interval rows written by earlier builds have both columns `null`. The stream pag
 
 ### `GET /agent_detection` — human / voice-agent verdict by Call-ID
 
-`GET /agent_detection?call_id=<Call-ID>[&wait=<s>][&min_turns=<n>][&party_ip=<ip[:port]>][&format=json|text]`: the turn-taking verdict of one SIP call (`agent` / `human` / `uncertain` / `unknown`, or `error` for a Call-ID no call is known by or a bad parameter), live while the call runs, optionally waiting (at most 60 s) for a clear one. The JSON answer also gives each party's synthetic speech (voice) score, which takes no part in the verdict. Parameters, response, errors and an Asterisk dialplan: [`AGENT_DETECTION_INTEGRATION.md`](AGENT_DETECTION_INTEGRATION.md).
+`GET /agent_detection?call_id=<Call-ID>[&wait=<s>][&min_turns=<n>][&party_ip=<ip[:port]>][&format=json|text]`: the turn-taking verdict of one SIP call (`agent` / `human` / `uncertain` / `unknown`, or `error` for a Call-ID no call is known by or a bad parameter), live while the call runs, optionally waiting (at most 60 s) for a clear one. Until turn taking has a score, a party whose synthetic speech (voice) score or its provisional value is 0.6 or more already answers `agent` (`class_source` tells which); the JSON answer also gives each party's voice figures. Parameters, response, errors and an Asterisk dialplan: [`AGENT_DETECTION_INTEGRATION.md`](AGENT_DETECTION_INTEGRATION.md).
 
 ## Webhooks
 

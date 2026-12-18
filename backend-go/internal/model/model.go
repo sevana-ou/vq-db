@@ -183,6 +183,11 @@ const (
 	HumanScoreThreshold = 0.3
 )
 
+// SyntheticAgentThreshold is the synthetic speech score (or its provisional
+// value) from which /agent_detection answers "agent" for a party while turn
+// taking has no score for the call yet. Not calibrated.
+const SyntheticAgentThreshold = 0.6
+
 // Turn-taking classes, as the webhooks and /agent_detection give them.
 const (
 	ClassAgent     = "agent"

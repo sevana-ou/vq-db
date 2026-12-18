@@ -50,13 +50,26 @@ type agentDetectionQuery struct {
 	text     bool
 }
 
+// What a class rests on (class_source).
+const (
+	sourceTurnTaking           = "turn_taking"
+	sourceSynthetic            = "synthetic"             // the party's synthetic speech score
+	sourceSyntheticProvisional = "synthetic_provisional" // its early value
+)
+
 // agentDetectionResult is one look at a call.
 type agentDetectionResult struct {
 	callState string
 	estimate  model.TurnTaking
 	has       bool
-	party     int // index into estimate.Parties; -1 for none
+	party     int // index into the answered parties; -1 for none
 	class     string
+	source    string // what the class rests on; "" for none
+	// The parties as answered and their voice figures, when this look read
+	// them (see answeredParties).
+	parties []model.TurnTakingParty
+	voice   map[string]map[string]any
+	read    bool
 }
 
 // decisive: a waiting request may return.
@@ -85,7 +98,8 @@ func (r agentDetectionResult) fault(q agentDetectionQuery) string {
 
 // agentDetection serves GET /agent_detection: the human / voice-agent verdict
 // of one SIP call by its Call-ID, from vq-core's turn-taking estimate, live
-// while the call runs. See docs/AGENT_DETECTION_INTEGRATION.md.
+// while the call runs; until that estimate has a score, a party whose voice
+// sounds synthetic already answers "agent". See docs/AGENT_DETECTION_INTEGRATION.md.
 func (a *App) agentDetection(w http.ResponseWriter, r *http.Request) {
 	q, msg := parseAgentDetectionQuery(r)
 	if msg != "" {
@@ -185,7 +199,31 @@ func (a *App) lookupAgentDetection(q agentDetectionQuery, withDB bool) (agentDet
 		}
 	}
 	res.party, res.class = pickAgentParty(res.estimate.Parties, q)
+	if res.class != model.ClassUnknown {
+		res.source = sourceTurnTaking
+	} else if withDB {
+		// Turn taking gives no class yet: the voice may.
+		a.answeredParties(q, &res)
+		if i, source := pickVoiceParty(res.parties, res.voice, q); i >= 0 {
+			res.party, res.class, res.source = i, model.ClassAgent, source
+		}
+	}
 	return res, nil
+}
+
+// answeredParties reads the parties the answer lists and their voice figures,
+// once per look. Before vq-core's first estimate the call's streams stand in
+// for the parties, so that their voice figures can be read from the start.
+func (a *App) answeredParties(q agentDetectionQuery, res *agentDetectionResult) {
+	if res.read {
+		return
+	}
+	res.parties = res.estimate.Parties
+	if !res.has {
+		res.parties = a.callStreamParties(q.callID)
+	}
+	res.voice = a.partySynthetic(res.parties)
+	res.read = true
 }
 
 // waitAgentDetection waits until the verdict is decisive, the wait runs out
@@ -258,6 +296,54 @@ func pickAgentParty(parties []model.TurnTakingParty, q agentDetectionQuery) (int
 	return best, parties[best].Class()
 }
 
+// pickVoiceParty is the fallback while turn taking gives no class: the party
+// whose voice sounds synthetic (its synthetic speech score, or while that is
+// not there its provisional value, at least model.SyntheticAgentThreshold).
+// With party_ip only that party is looked at, otherwise the highest value
+// wins. It returns the party's index and the class source, or -1: a voice that
+// does not sound synthetic says nothing, since many TTS voices score low.
+func pickVoiceParty(parties []model.TurnTakingParty, voice map[string]map[string]any, q agentDetectionQuery) (int, string) {
+	best, bestValue, bestSource := -1, 0.0, ""
+	want := partyAddr(q.partyIP)
+	for i, p := range parties {
+		if q.partyIP != "" && !partyMatches(p.Source, want) {
+			continue
+		}
+		value, source, ok := voiceValue(voice[p.StreamID])
+		if !ok || value < model.SyntheticAgentThreshold {
+			continue
+		}
+		if best < 0 || value > bestValue {
+			best, bestValue, bestSource = i, value, source
+		}
+	}
+	return best, bestSource
+}
+
+// voiceValue is a party's synthetic speech score, or else its provisional
+// value, with the class source it makes.
+func voiceValue(m map[string]any) (float64, string, bool) {
+	if v, ok := anyFloat(m["synthetic_score"]); ok {
+		return v, sourceSynthetic, true
+	}
+	if v, ok := anyFloat(m["synthetic_provisional_score"]); ok {
+		return v, sourceSyntheticProvisional, true
+	}
+	return 0, "", false
+}
+
+func anyFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}
+
 // partyAddr normalizes party_ip: "ip" or "ip:port" ("[v6]:port" for IPv6) to
 // the IP's canonical text, with ":port" when one was given; "" when invalid.
 func partyAddr(s string) string {
@@ -321,6 +407,10 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 	body["call_id"] = q.callID
 	body["call_state"] = res.callState
 	body["class"] = res.class
+	body["class_source"] = nil
+	if res.source != "" && res.class != classError {
+		body["class_source"] = res.source
+	}
 	body["min_turns"] = q.minTurns
 	body["party_ip"] = nil
 	if q.partyIP != "" {
@@ -341,13 +431,11 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 		body["timestamp"] = res.estimate.Timestamp
 		body["age_ms"] = max(agentDetectionNow()-res.estimate.Timestamp, 0)
 	}
-	// Before vq-core's first estimate the call's streams stand in for the
-	// parties, so that their voice figures can be read from the start.
-	list := res.estimate.Parties
-	if !res.has {
-		list = a.callStreamParties(q.callID)
+	a.answeredParties(q, &res)
+	list, synth := res.parties, res.voice
+	if res.party >= len(list) {
+		res.party = -1
 	}
-	synth := a.partySynthetic(list)
 	for _, p := range list {
 		m := turnTakingPartyJSON(p)
 		for k, v := range synth[p.StreamID] {
@@ -356,7 +444,7 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 		parties = append(parties, m)
 	}
 	if res.party >= 0 {
-		p := res.estimate.Parties[res.party]
+		p := list[res.party]
 		body["party"] = res.party
 		body["turns"] = p.Turns
 		if p.HasScore {
@@ -392,7 +480,8 @@ func (a *App) callStreamParties(callID string) []model.TurnTakingParty {
 }
 
 // The voice figures of a party in /agent_detection: PVQA's synthetic speech
-// score of its stream. They take no part in the class.
+// score of its stream. They give the class only while turn taking gives none
+// (pickVoiceParty).
 var syntheticKeys = map[string]string{
 	"synthetic_score":             "synthetic_score",
 	"synthetic_speech_s":          "synthetic_speech_s",
