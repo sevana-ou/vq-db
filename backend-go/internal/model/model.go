@@ -88,6 +88,9 @@ type SipPeer struct {
 	UserAgent string
 	Codecs    string
 	SSRC      uint32
+	// RtpAddresses are the media addresses the peer advertised in SDP
+	// (c=/m=), as "ip:port".
+	RtpAddresses []string
 }
 
 // SipCallStart is emitted once a call is established.

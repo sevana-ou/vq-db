@@ -104,12 +104,18 @@ func TestSipCallStart(t *testing.T) {
 		Timestamp:       5000,
 		InviteTimestamp: 4000,
 		SetupCode:       200,
-		Caller:          &pb.SipPeer{Aor: "sip:a@h", UserAgent: "UA-A"},
-		Callee:          &pb.SipPeer{Aor: "sip:b@h"},
+		Caller: &pb.SipPeer{Aor: "sip:a@h", UserAgent: "UA-A", RtpAddresses: []*pb.IpAddress{
+			{Ip: []byte{10, 0, 0, 1}, Port: 4000}}},
+		Callee: &pb.SipPeer{Aor: "sip:b@h", RtpAddresses: []*pb.IpAddress{
+			{Family: pb.IpAddress_IPv6, Ip: []byte{0x20, 0x01, 0x0d, 0xb8, 15: 1}, Port: 5000}}},
 	}}}
 	out, ok := DecodeEvent(e).(model.SipCallStart)
 	if !ok || out.CallID != "c1" || out.SetupCode != 200 || out.Caller.Aor != "sip:a@h" || out.Caller.UserAgent != "UA-A" {
 		t.Errorf("got %+v %v", out, ok)
+	}
+	if len(out.Caller.RtpAddresses) != 1 || out.Caller.RtpAddresses[0] != "10.0.0.1:4000" ||
+		len(out.Callee.RtpAddresses) != 1 || out.Callee.RtpAddresses[0] != "[2001:db8::1]:5000" {
+		t.Errorf("rtp addresses: %v %v", out.Caller.RtpAddresses, out.Callee.RtpAddresses)
 	}
 }
 

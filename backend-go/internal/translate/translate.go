@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"strconv"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -233,12 +234,16 @@ func captureStats(msg *pb.CaptureStats) model.CaptureStats {
 }
 
 func peer(msg *pb.SipPeer) model.SipPeer {
-	return model.SipPeer{
+	p := model.SipPeer{
 		Aor:       msg.GetAor(),
 		UserAgent: msg.GetUserAgent(),
 		Codecs:    msg.GetCodecs(),
 		SSRC:      msg.GetSsrc(),
 	}
+	for _, a := range msg.GetRtpAddresses() {
+		p.RtpAddresses = append(p.RtpAddresses, net.JoinHostPort(ipString(a), strconv.Itoa(int(a.GetPort()))))
+	}
+	return p
 }
 
 // round4 widens a float32 from the wire without its binary tail (0.92 stays

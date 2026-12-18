@@ -191,7 +191,10 @@ construction (the writer lives on the bus goroutine).
   Call-ID or unmatched `party_ip` 404, bad parameter 422, database 503), so
   `unknown` only means "not measured yet";
   `format=text` returns each party's own class joined by `/` for Asterisk
-  `CURL()` (`human/unknown`; JSON `classes`; one word with `party_ip`); the JSON adds each
+  `CURL()` (`human/unknown`; JSON `classes`; one word with `party_ip`),
+  caller first: `api/party_role.go` matches the parties' RTP addresses against
+  the SDP media addresses of the call-start event (`rtpmon_sip_events`
+  `caller_rtp` / `callee_rtp`), else vq-core's order; the JSON adds each
   party's `synthetic_score` (from its stream's reports by `link_id`; not part of the class). `Stream.synthetic_speech` lands in the
   `synthetic_score` / `synthetic_speech_s` report columns. Alarm counters
   `agent_calls` and `synthetic_streams` (rule key `score`) measure them.

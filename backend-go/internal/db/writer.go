@@ -246,6 +246,8 @@ func (w *Writer) AddSipCallStart(e model.SipCallStart) error {
 		"callee_ua":        e.Callee.UserAgent,
 		"caller_codecs":    e.Caller.Codecs,
 		"callee_codecs":    e.Callee.Codecs,
+		"caller_rtp":       strings.Join(e.Caller.RtpAddresses, ","),
+		"callee_rtp":       strings.Join(e.Callee.RtpAddresses, ","),
 	})
 }
 
@@ -296,6 +298,8 @@ func (w *Writer) AddSipCallFailed(e model.SipCallFailed) error {
 		"callee_ua":        e.Callee.UserAgent,
 		"caller_codecs":    e.Caller.Codecs,
 		"callee_codecs":    e.Callee.Codecs,
+		"caller_rtp":       strings.Join(e.Caller.RtpAddresses, ","),
+		"callee_rtp":       strings.Join(e.Callee.RtpAddresses, ","),
 	})
 }
 
@@ -625,7 +629,7 @@ var sipColumns = []string{
 	"event_type", "call_id", "event_timestamp", "invite_timestamp", "setup_code",
 	"caller", "callee", "caller_ua", "callee_ua", "caller_codecs", "callee_codecs",
 	"bye_direction", "duration", "response_codes", "reason", "response_code",
-	"reason_phrase", "direction", "is_request",
+	"reason_phrase", "direction", "is_request", "caller_rtp", "callee_rtp",
 }
 
 func (w *Writer) insertSip(values map[string]any) error {

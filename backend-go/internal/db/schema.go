@@ -55,7 +55,9 @@ var createTableStmts = []string{
 		response_code INTEGER,
 		reason_phrase VARCHAR(256),
 		direction INTEGER,
-		is_request INTEGER
+		is_request INTEGER,
+		caller_rtp VARCHAR(1024),
+		callee_rtp VARCHAR(1024)
 	)`,
 	// vq-core's call-level verdicts (CallHealth events), one row per verdict;
 	// warnings is a JSON array of {code, tag, explanation, stream_ids}.
@@ -223,6 +225,19 @@ func migrate(conn *sql.DB) error {
 	streamCols, err := tableColumns(conn, "rtpmon_streams")
 	if err != nil {
 		return err
+	}
+	// The peers' SDP media addresses ("ip:port", comma-separated), which
+	// tell the caller's stream from the callee's.
+	sipCols, err := tableColumns(conn, "rtpmon_sip_events")
+	if err != nil {
+		return err
+	}
+	for _, col := range []string{"caller_rtp", "callee_rtp"} {
+		if !sipCols[col] {
+			if _, err := conn.Exec("ALTER TABLE rtpmon_sip_events ADD COLUMN " + col + " VARCHAR(1024)"); err != nil {
+				return err
+			}
+		}
 	}
 	if !streamCols["created_ts"] {
 		if _, err := conn.Exec("ALTER TABLE rtpmon_streams ADD COLUMN created_ts INTEGER"); err != nil {

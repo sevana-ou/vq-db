@@ -9,7 +9,7 @@ The turn-taking estimate of one SIP call, reduced to a verdict that a PBX can br
 The shortest request names only the call: `GET /agent_detection?call_id=<Call-ID>`. Parameters:
 
 - **`call_id`** (required): the SIP Call-ID, exact match. URL-encode it (the `@`).
-- **`format`** (optional): `json` (default) or `text`. `text` answers, as `text/plain` with no newline, each party's own class joined by `/` in the order of the JSON `parties`, e.g. `human/unknown` (one party measured, the other not yet) or `human/agent`; with `party_ip` only that party's word (`agent`). While no party is known yet, and on `error`, it is the single word of `class`. A party's class there is its turn-taking class once it has a score and `min_turns` turns, else `agent` when its voice score or provisional value is 0.6 or more, else `unknown`. The order is the order vq-core lists the parties in, not caller then callee: to ask about one side, use `party_ip`.
+- **`format`** (optional): `json` (default) or `text`. `text` answers, as `text/plain` with no newline, each party's own class joined by `/` in the order of the JSON `parties`, e.g. `human/unknown` (one party measured, the other not yet) or `human/agent`; with `party_ip` only that party's word (`agent`). While no party is known yet, and on `error`, it is the single word of `class`. A party's class there is its turn-taking class once it has a score and `min_turns` turns, else `agent` when its voice score or provisional value is 0.6 or more, else `unknown`. The caller comes first, the callee second (`human/agent`: a person called a voice agent). vq-db tells them apart by the media addresses each side advertised in SDP, matched against the party's RTP source or destination (the full address, then the IP alone, for a NAT that changes the port); each party's `role` in the JSON says what it found. When SDP does not decide (no call-start event stored, or both sides' addresses match), the parties keep vq-core's order and `role` is `null`: then use `party_ip` to ask about one side.
 - **`wait`** (optional): seconds to hold the request, decimals allowed, at most 60. The answer comes as soon as the verdict is `agent` (also the early one from the voice) or `human`, the estimate is final, or the call ends or fails; otherwise when the time runs out, with what is known then. Default 0: answer at once.
 - **`min_turns`** (optional): a party with fewer turns than this has no turn-taking class (the voice may still give `agent`). Default 0: whenever vq-core gives a score.
 - **`party_ip`** (optional): take the verdict from the party whose RTP **source** is this address: an IP (`10.0.0.2`, `2001:db8::2`) or `ip:port` (`[2001:db8::2]:5000` for IPv6). Without it the highest-scoring party is taken, as the dashboard's 🤖 chip does. An address that matches neither party of the call gives `error` (`unknown` while only one party is seen).
@@ -60,7 +60,8 @@ With `format=text` the body is the bare word `error` in all four. vq-db learns o
   "party_ip":   null,               // as given
   "timestamp":  1796387171324,      // capture time of the estimate, ms; null for none
   "age_ms":     800,                // now minus timestamp; null for none
-  "parties":    [ { "stream_id": "…", "source": "10.0.0.2:5000", "destination": "10.0.0.1:4000",
+  "parties":    [ { "role": "callee", // caller | callee | null; the caller's party comes first
+                    "stream_id": "…", "source": "10.0.0.2:5000", "destination": "10.0.0.1:4000",
                     "has_score": true, "score": 0.92, "class": "agent", "turns": 6,
                     "synthetic_score": 0.41, "synthetic_speech_s": 32.5, "synthetic_provisional_score": null, … } ]
 }

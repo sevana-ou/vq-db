@@ -434,3 +434,28 @@ func TestTranscriptDeletedWithStream(t *testing.T) {
 		t.Errorf("transcripts left: %d", n)
 	}
 }
+
+func TestMigrateAddsSipRtpColumns(t *testing.T) {
+	w := newTestWriter(t)
+	for _, col := range []string{"caller_rtp", "callee_rtp"} {
+		if _, err := w.conn.Exec("ALTER TABLE rtpmon_sip_events DROP COLUMN " + col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrate(w.conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(w.conn); err != nil { // idempotent
+		t.Fatal(err)
+	}
+	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000,
+		Caller: model.SipPeer{RtpAddresses: []string{"10.0.0.1:4000", "10.0.0.1:4002"}},
+		Callee: model.SipPeer{RtpAddresses: []string{"[2001:db8::1]:5000"}}})
+	var caller, callee string
+	if err := w.conn.QueryRow("SELECT caller_rtp, callee_rtp FROM rtpmon_sip_events").Scan(&caller, &callee); err != nil {
+		t.Fatal(err)
+	}
+	if caller != "10.0.0.1:4000,10.0.0.1:4002" || callee != "[2001:db8::1]:5000" {
+		t.Errorf("stored %q %q", caller, callee)
+	}
+}
