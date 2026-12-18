@@ -55,19 +55,32 @@
       boxes.forEach(function (b) { on = on && b.checked; });
       all.checked = on;
     });
+    var n = sel.call.length + sel.stream.length;
+    var q = sel.call.map(function (id) { return "call=" + encodeURIComponent(id); })
+      .concat(sel.stream.map(function (id) { return "stream=" + encodeURIComponent(id); }));
+    // every "Send … to support" button of the selection: the bar and the lists' page heads
+    document.querySelectorAll("[data-sel-send]").forEach(function (a) {
+      a.href = a.getAttribute("href").split("?")[0] + (q.length ? "?" + q.join("&") : "");
+      if (a.dataset.titleEmpty === undefined) return;
+      a.setAttribute("aria-disabled", n === 0 ? "true" : "false");
+      a.title = n === 0 ? a.dataset.titleEmpty : "Send the ticked calls and streams to Sevana's support";
+      var cnt = a.querySelector("[data-sel-n]");
+      if (cnt) cnt.textContent = n ? " (" + n + ")" : "";
+    });
     var bar = document.getElementById("sel-bar");
     if (!bar) return;
-    var n = sel.call.length + sel.stream.length;
     // not over the form the bar leads to
     bar.hidden = n === 0 || document.getElementById("support-form") !== null;
     var parts = [];
     if (sel.call.length) parts.push(sel.call.length + (sel.call.length === 1 ? " call" : " calls"));
     if (sel.stream.length) parts.push(sel.stream.length + (sel.stream.length === 1 ? " stream" : " streams"));
     bar.querySelector("[data-sel-count]").textContent = parts.join(", ") + " selected" + (n >= SEL_MAX ? " (the most one bundle takes)" : "");
-    var q = sel.call.map(function (id) { return "call=" + encodeURIComponent(id); })
-      .concat(sel.stream.map(function (id) { return "stream=" + encodeURIComponent(id); }));
-    bar.querySelector("[data-sel-send]").href = bar.dataset.supportUrl + "?" + q.join("&");
   }
+  // a disabled link button (nothing ticked yet) goes nowhere
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[aria-disabled=true]");
+    if (a) ev.preventDefault();
+  });
   document.addEventListener("change", function (ev) {
     var box = ev.target;
     if (!box.matches || !box.matches("input[data-sel], input[data-sel-all]")) return;

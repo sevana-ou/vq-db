@@ -67,7 +67,11 @@
     </div>
   </form>
   {{else}}
-  <p class="muted empty">Nothing is selected.</p>
+  <p class="muted empty">Nothing is selected. Tick the calls or streams to send in a list, or open a call or stream and use its
+    <b>Send … to support</b> button.</p>
+  <p class="toolbar"><a class="btn" href="{{$base}}/ui/sip-calls">Choose SIP calls…</a>
+    <a class="btn" href="{{$base}}/ui/streams">Choose streams…</a>
+    <a class="btn" href="{{$base}}/ui/sip-calls?q={{.ProblemFilter}}">⚠ Problem calls…</a></p>
   {{end}}
   {{end}}
 </div>

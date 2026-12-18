@@ -18,10 +18,12 @@
   </dl>
   {{if eq .State "uploading"}}<progress class="section" max="100" value="{{.Percent}}">{{.Percent}}%</progress>{{end}}
   {{if eq .State "done"}}<div class="flash section">Sent to {{$.Data.Host}} as ticket <b>#{{.Ticket}}</b>. Support will answer by email; quote the ticket number when you write to them.</div>{{end}}
+  {{if eq .State "done"}}<p class="toolbar section"><a class="btn primary ok-btn" href="{{$base}}/ui/admin/support" autofocus>OK</a></p>{{end}}
   {{if eq .State "failed"}}<div class="error-banner section">{{.Error}}</div>
-  <p><button type="button" data-history-back>← Back to the form</button></p>{{end}}
+  <p class="toolbar section"><button type="button" class="primary" data-history-back title="Back to the form, with what you typed">← Back to the form</button>
+    <a class="btn" href="{{$base}}/ui/admin/support">Cancel</a></p>{{end}}
   {{end}}{{end}}
+  {{if or .Off .Missing}}<p class="toolbar section"><a class="btn primary ok-btn" href="{{$base}}/ui/admin/support">OK</a></p>{{end}}
   {{end}}
-  <p class="section"><a href="{{$base}}/ui/admin/support">All sends</a></p>
 </div>
 {{end}}

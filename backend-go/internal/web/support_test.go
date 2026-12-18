@@ -56,8 +56,20 @@ func TestSupportSelectionUI(t *testing.T) {
 		t.Errorf("streams: no tick box for lnk-1")
 	}
 	_, body = get(t, app, "/ui/sip-call/c1", admin)
-	if !strings.Contains(body, `/ui/admin/support?call=c1"`) {
-		t.Errorf("call page: no link to the form")
+	if !strings.Contains(body, `class="btn primary support-btn" href="/ui/admin/support?call=c1"`) ||
+		!strings.Contains(body, "Send this call to support") {
+		t.Errorf("call page: no Send button")
+	}
+	_, body = get(t, app, "/ui/stream/lnk-1", admin)
+	if !strings.Contains(body, `href="/ui/admin/support?stream=lnk-1"`) || !strings.Contains(body, "Send this stream to support") {
+		t.Errorf("stream page: no Send button")
+	}
+	// The lists' heads carry a Send button, disabled until something is ticked.
+	for _, path := range []string{"/ui/sip-calls", "/ui/streams"} {
+		_, body = get(t, app, path, admin)
+		if !strings.Contains(body, `data-sel-send href="/ui/admin/support" aria-disabled="true"`) {
+			t.Errorf("%s: no Send button in the page head", path)
+		}
 	}
 
 	// Without the service nothing is shown, also to admins.
@@ -90,7 +102,8 @@ func TestSupportFormAndSend(t *testing.T) {
 		!strings.Contains(body, `class="active">Send to support`) {
 		t.Fatalf("form:\n%s", body)
 	}
-	if _, body := get(t, app, "/ui/admin/support", admin); !strings.Contains(body, "Nothing is selected") {
+	if _, body := get(t, app, "/ui/admin/support", admin); !strings.Contains(body, "Nothing is selected") ||
+		!strings.Contains(body, `href="/ui/sip-calls">Choose SIP calls…</a>`) {
 		t.Error("empty form")
 	}
 
@@ -116,6 +129,10 @@ func TestSupportFormAndSend(t *testing.T) {
 	}
 	if !strings.Contains(page, "ticket <b>#7</b>") || strings.Contains(page, `hx-trigger="every 2s"`) || *posts != 1 {
 		t.Fatalf("job page (posts %d):\n%s", *posts, page)
+	}
+	// OK leads back to the form's first screen.
+	if !strings.Contains(page, `class="btn primary ok-btn" href="/ui/admin/support" autofocus>OK</a>`) {
+		t.Errorf("job page: no OK button:\n%s", page)
 	}
 	if _, body := get(t, app, "/ui/admin/support", admin); !strings.Contains(body, "#7") {
 		t.Error("the send is not listed")

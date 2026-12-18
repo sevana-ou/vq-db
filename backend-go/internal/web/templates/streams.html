@@ -1,6 +1,9 @@
 {{define "content"}}
 <div class="page-head">
   <h1>Streams</h1>
+  {{if and .Admin .Support}}<span class="spacer"></span>
+  <a class="btn primary support-btn" data-sel-send href="{{.Base}}/ui/admin/support" aria-disabled="true"
+     data-title-empty="Tick the streams to send in the list below first" title="Tick the streams to send in the list below first">✉ Send selected to support<span data-sel-n></span>…</a>{{end}}
 </div>
 {{template "stream-card" (dictCard $ .Data.Active)}}
 {{template "stream-card" (dictCard $ .Data.Finished)}}

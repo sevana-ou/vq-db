@@ -61,6 +61,7 @@ func (a *App) renderSupportForm(w http.ResponseWriter, r *http.Request, status i
 	data["Host"] = a.support.Host()
 	data["Limit"] = support.FormatSize(a.support.MaxUploadBytes())
 	data["Jobs"] = a.support.Jobs()
+	data["ProblemFilter"] = problemCallsFilter(a.showSevana())
 	if !sel.Empty() {
 		est, err := a.support.Estimate(sel)
 		if err != nil {

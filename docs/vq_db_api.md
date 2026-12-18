@@ -659,7 +659,7 @@ The rest of the dashboard has no login. Serve it over HTTPS (reverse proxy), so 
 
 ## Send to support
 
-An admin can send selected SIP calls and streams to Sevana's support system (`https://support.sevana.biz`, feedbackd) in one step, with the decoded audio. Only admins: the tick boxes in the **SIP calls** and **Streams** lists, the selection bar they open, and the **Send to support…** button on a call or stream page are shown to a logged-in admin, and the form is part of the admin panel (`/ui/admin/support`). The selection (at most 100 calls and streams together) is kept in the browser tab while moving between pages and survives the lists' refresh.
+An admin can send selected SIP calls and streams to Sevana's support system (`https://support.sevana.biz`, feedbackd) in one step, with the decoded audio. Only admins: the tick boxes in the **SIP calls** and **Streams** lists, the **Send selected to support** button above each list (greyed out until something is ticked), the selection bar the ticks open, and the **Send this call / stream to support…** button on a call or stream page are shown to a logged-in admin, and the form is part of the admin panel (`/ui/admin/support`). The selection (at most 100 calls and streams together) is kept in the browser tab while moving between pages and survives the lists' refresh.
 
 The form lists the selection with each item's stored audio and the bundle's expected size, and asks what is wrong (required), a reply email and a name. Options, on by default except the call recording:
 
@@ -667,7 +667,7 @@ The form lists the selection with each item's stored audio and the bundle's expe
 - **The call recording**, one party per channel (`call_audio.wav`, as `GET /call_audio?layout=stereo`);
 - **The end of vq-db's log file** (the last 2 MB of `logging.db`; nothing when vq-db logs to the journal).
 
-**Send to support** builds the zip, uploads it in the background (one send at a time; the page shows the progress) and shows the support system's ticket number. Support answers by email. **Download bundle** gives the admin the same zip instead, for a host without internet access. A bundle larger than `support.max-upload-mb` is not sent.
+**Send to support** builds the zip, uploads it in the background (one send at a time; the page shows the progress) and shows the support system's ticket number with an **OK** button that returns to the form's first screen (a failed send offers **Back to the form**, with what was typed). Support answers by email. **Download bundle** gives the admin the same zip instead, for a host without internet access. A bundle larger than `support.max-upload-mb` is not sent.
 
 The zip:
 

@@ -6,7 +6,7 @@
 <div class="error-banner">{{.Error}}</div>
 {{else}}
 <p class="toolbar"><a href="{{$base}}/ui/streams">← Streams</a>
-  {{if and $.Admin $.Support}}<span class="spacer"></span><a class="btn" href="{{$base}}/ui/admin/support?stream={{.LinkID}}" title="Send this stream's reports and audio to Sevana's support">Send to support…</a>{{end}}</p>
+  {{if and $.Admin $.Support}}<span class="spacer"></span><a class="btn primary support-btn" href="{{$base}}/ui/admin/support?stream={{.LinkID}}" title="Send this stream's reports and audio to Sevana's support">✉ Send this stream to support…</a>{{end}}</p>
 
 <div class="card">
   <div class="card-head">

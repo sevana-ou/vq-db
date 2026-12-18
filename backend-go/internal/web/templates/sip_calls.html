@@ -1,6 +1,9 @@
 {{define "content"}}
 <div class="page-head">
   <h1>SIP calls</h1>
+  {{if and .Admin .Support}}<span class="spacer"></span>
+  <a class="btn primary support-btn" data-sel-send href="{{.Base}}/ui/admin/support" aria-disabled="true"
+     data-title-empty="Tick the calls to send in the list below first" title="Tick the calls to send in the list below first">✉ Send selected to support<span data-sel-n></span>…</a>{{end}}
 </div>
 <div class="card">
   <form class="toolbar" method="get" action="{{.Base}}/ui/sip-calls">
