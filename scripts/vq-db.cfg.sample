@@ -159,3 +159,13 @@ database:
 #          secret:        change-me        # signs each request (X-VQ-Signature)
 #          authorization: ''               # sent as the Authorization header
 #          min-score-change: 0             # call.agent_detection: 0 = on every change
+
+# Send to support (docs/vq_db_api.md, "Send to support"): admins can send
+# selected calls and streams, with their decoded audio, to Sevana's support
+# system from the dashboard. On by default; nothing is sent unless an admin
+# does so. `support: false` removes it.
+#support:
+#    enabled:       true
+#    url:           https://support.sevana.biz
+#    max-upload-mb: 200
+#    timeout:       30m

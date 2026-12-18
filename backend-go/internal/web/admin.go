@@ -10,7 +10,7 @@ import (
 )
 
 // The admin panel, /ui/admin/...: the transcription service, the transcription
-// filter, vq-core's track list and the webhooks. Every route goes through adminGate, so an
+// filter, vq-core's track list, the webhooks and Send to support. Every route goes through adminGate, so an
 // admin page cannot be added unprotected: with dashboard.admin-password set,
 // it takes an admin session (else a GET goes to the login page and anything
 // else is refused); without one, pages are read-only and changes are refused.
@@ -50,6 +50,12 @@ func (a *App) adminRoutes() http.Handler {
 	mux.HandleFunc("POST /ui/admin/webhooks/toggle", a.webhookToggle)
 	mux.HandleFunc("POST /ui/admin/webhooks/test", a.webhookTest)
 	mux.HandleFunc("POST /ui/admin/webhooks/reset", a.webhooksReset)
+
+	// Send to support (support.go)
+	mux.HandleFunc("GET /ui/admin/support", a.supportPage)
+	mux.HandleFunc("POST /ui/admin/support/send", a.supportSend)
+	mux.HandleFunc("POST /ui/admin/support/download", a.supportDownload)
+	mux.HandleFunc("GET /ui/admin/support/job", a.supportJobPage)
 
 	// the stream / call pages' Transcribe button
 	mux.HandleFunc("POST /ui/admin/transcribe", a.transcribe)

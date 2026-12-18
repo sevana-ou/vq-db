@@ -647,7 +647,7 @@ The dashboard shows a "Transcript" card on the stream page, and on the SIP call 
 
 ## Admin panel
 
-The dashboard's admin panel, `/ui/admin/`, holds what changes the monitoring: **Transcription service** (where audio is sent, see [Transcripts](#transcripts)), **Transcription filter** (which calls are transcribed), vq-core's **Track list** (which calls are decoded) and the **[Webhooks](#webhooks)** (where call and stream events are POSTed). It is guarded by one password, `dashboard.admin-password`: the output of `vq-db --hash-password` (PBKDF2-SHA256), or the password in clear text. Without it the panel is read-only. A fresh `install.sh` sets a random password and leaves it in `etc/admin-password.txt`.
+The dashboard's admin panel, `/ui/admin/`, holds what changes the monitoring: **Transcription service** (where audio is sent, see [Transcripts](#transcripts)), **Transcription filter** (which calls are transcribed), vq-core's **Track list** (which calls are decoded) and the **[Webhooks](#webhooks)** (where call and stream events are POSTed), and **[Send to support](#send-to-support)**. It is guarded by one password, `dashboard.admin-password`: the output of `vq-db --hash-password` (PBKDF2-SHA256), or the password in clear text. Without it the panel is read-only. A fresh `install.sh` sets a random password and leaves it in `etc/admin-password.txt`.
 
 - **Login** (`/ui/admin/login`) sets an HttpOnly, SameSite=Lax cookie, Secure over HTTPS (also behind a proxy sending `X-Forwarded-Proto: https`). It lasts the browser session (at most 12 hours), or 30 days with "Remember me for 30 days". The cookie carries only an expiry and an HMAC. Its key is a secret stored in `rtpmon_property` (`dashboard.session-secret`) combined with the password, so logins survive restarts and changing the password ends them all.
 - **Lockout:** five wrong passwords from one address lock that address out for 15 minutes.
@@ -656,6 +656,49 @@ The dashboard's admin panel, `/ui/admin/`, holds what changes the monitoring: **
 - **JSON API:** the track-list changes, `GET /track/add`, `/track/remove` and `/track/replace`, need an admin too: the dashboard's session cookie, or `Authorization: Bearer <admin password>` for scripts, with the same lockout. Without a configured password they answer `401`. `GET /track` stays open.
 
 The rest of the dashboard has no login. Serve it over HTTPS (reverse proxy), so the password and the cookie are not sent in clear text.
+
+## Send to support
+
+An admin can send selected SIP calls and streams to Sevana's support system (`https://support.sevana.biz`, feedbackd) in one step, with the decoded audio. Only admins: the tick boxes in the **SIP calls** and **Streams** lists, the selection bar they open, and the **Send to support…** button on a call or stream page are shown to a logged-in admin, and the form is part of the admin panel (`/ui/admin/support`). The selection (at most 100 calls and streams together) is kept in the browser tab while moving between pages and survives the lists' refresh.
+
+The form lists the selection with each item's stored audio and the bundle's expected size, and asks what is wrong (required), a reply email and a name. Options, on by default except the call recording:
+
+- **The decoded audio of each stream** (`audio.wav`, as vq-core sent it);
+- **The call recording**, one party per channel (`call_audio.wav`, as `GET /call_audio?layout=stereo`);
+- **The end of vq-db's log file** (the last 2 MB of `logging.db`; nothing when vq-db logs to the journal).
+
+**Send to support** builds the zip, uploads it in the background (one send at a time; the page shows the progress) and shows the support system's ticket number. Support answers by email. **Download bundle** gives the admin the same zip instead, for a host without internet access. A bundle larger than `support.max-upload-mb` is not sent.
+
+The zip:
+
+```
+manifest.json             what was selected, the options, vq-db / vq-core versions, the vq-core statistics, a few
+                          settings (thresholds, retention; never a password, key, URL or command) and the file list
+README.txt
+calls/<n>-<Call-ID>/      one folder per selected call
+  sip_call.json             as GET /sip_call: SIP messages, health, turn-taking, transcripts
+  streams.json              the call's streams, as the call page lists them
+  call_audio.wav            (option) the call recording
+  streams/<m>-<stream id>/  one folder per stream of the call
+    streamhistory.json        as GET /streamhistory
+    transcript.json           the stream's transcript, if any
+    audio.wav                 (option) the decoded audio
+streams/<m>-<stream id>/  streams selected on their own (not through their call): as above, plus sip_call.json
+vq-db.log                 (option) the end of the log file
+```
+
+The upload is `POST <url>/api/v1/feedback` (multipart: `kind`, `message`, `email`, `name`, `app_version`, `os`, `metadata` = the manifest's summary, and the zip as `attachments`) with vq-db's key in `X-App-Key`. The bundle holds the calls' SIP addresses and, with the audio, what was said: send it only where sharing it with Sevana is allowed.
+
+Configuration, the top-level `support:` block (all optional):
+
+```yaml
+support:
+    enabled:       true                       # false (or `support: false`): no Send to support
+    url:           https://support.sevana.biz
+    app-key:       ''                         # empty = the key built into vq-db
+    max-upload-mb: 200                        # the support system's limit for vq-db
+    timeout:       30m                        # one upload
+```
 
 ## Voice-agent and synthetic-speech estimates
 

@@ -1,0 +1,27 @@
+{{define "content"}}
+{{$base := .Base}}
+{{template "admin-nav" .}}
+{{template "job-body" .}}
+{{end}}
+
+{{define "job-body"}}{{$base := .Base}}
+<div id="job-body" class="card"{{with .Data.Job}}{{if not .Finished}} hx-get="{{$.SelfURL}}" hx-trigger="every 2s" hx-select="#job-body" hx-swap="outerHTML"{{end}}{{end}}>
+  <h2>Send to support</h2>
+  {{with .Data}}
+  {{if .Off}}<p class="muted empty">Sending to support is turned off.</p>
+  {{else if .Missing}}<p class="muted empty">This send is not known (vq-db keeps the last ones until it restarts).</p>
+  {{else}}{{with .Job}}
+  <dl class="kv">
+    <dt>Selected</dt><dd>{{.Calls}} call(s), {{.Streams}} stream(s)</dd>
+    <dt>State</dt><dd>{{template "support-state" .}}</dd>
+    {{if .Total}}<dt>Bundle</dt><dd>{{$.Data.TotalSize}}{{if eq .State "uploading"}}, {{$.Data.SentSize}} sent{{end}}</dd>{{end}}
+  </dl>
+  {{if eq .State "uploading"}}<progress class="section" max="100" value="{{.Percent}}">{{.Percent}}%</progress>{{end}}
+  {{if eq .State "done"}}<div class="flash section">Sent to {{$.Data.Host}} as ticket <b>#{{.Ticket}}</b>. Support will answer by email; quote the ticket number when you write to them.</div>{{end}}
+  {{if eq .State "failed"}}<div class="error-banner section">{{.Error}}</div>
+  <p><button type="button" data-history-back>← Back to the form</button></p>{{end}}
+  {{end}}{{end}}
+  {{end}}
+  <p class="section"><a href="{{$base}}/ui/admin/support">All sends</a></p>
+</div>
+{{end}}

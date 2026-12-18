@@ -49,6 +49,11 @@
 {{template "content" .}}
   </main>
 </div>
+{{if and .Admin .Support}}<div id="sel-bar" class="sel-bar" data-support-url="{{.Base}}/ui/admin/support" hidden>
+  <span data-sel-count></span>
+  <a class="btn primary" data-sel-send href="{{.Base}}/ui/admin/support">Send to support…</a>
+  <button type="button" data-sel-clear>Clear</button>
+</div>{{end}}
 </body>
 </html>
 
@@ -91,9 +96,18 @@
   <a href="{{$base}}/ui/admin/filter" class="{{if eq $tab "filter"}}active{{end}}">Transcription filter</a>
   <a href="{{$base}}/ui/admin/track" class="{{if eq $tab "track"}}active{{end}}">Track list</a>
   <a href="{{$base}}/ui/admin/webhooks" class="{{if eq $tab "webhooks"}}active{{end}}">Webhooks</a>
+  {{if .Support}}<a href="{{$base}}/ui/admin/support" class="{{if eq $tab "support"}}active{{end}}">Send to support</a>{{end}}
 </nav>
 {{if .Data.NoPassword}}<div class="flash">Read-only: no admin password is configured. Set <span class="mono">dashboard.admin-password</span>
   in the config file (the output of <span class="mono">vq-db --hash-password</span>) and restart vq-db to make changes here.</div>{{end}}
+{{end}}
+
+{{/* A support send's state (support.JobView). */}}
+{{define "support-state"}}
+{{- if eq .State "done"}}<span class="chip positive">Sent</span>
+{{- else if eq .State "failed"}}<span class="chip danger" title="{{.Error}}">Failed</span>
+{{- else if eq .State "uploading"}}<span class="chip info">Uploading {{.Percent}}%</span>
+{{- else}}<span class="chip info">Packing</span>{{end -}}
 {{end}}
 
 {{define "pager"}}

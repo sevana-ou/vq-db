@@ -335,44 +335,81 @@ func (a *App) sipCall(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusUnprocessableEntity, "call_id is required")
 		return
 	}
-	events, err := GetSipCallEvents(a.deps.DB, callID)
+	call, err := SipCallBody(a.deps.DB, callID)
 	if err != nil {
 		httpError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	body := a.envelope()
-	body["call_id"] = callID
+	for k, v := range call {
+		body[k] = v
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// SipCallBody is GET /sip_call's answer without the agent envelope: the
+// call's SIP events, health verdict, turn-taking estimate and transcripts.
+// The support bundle stores it as the call's sip_call.json.
+func SipCallBody(db *sql.DB, callID string) (map[string]any, error) {
+	events, err := GetSipCallEvents(db, callID)
+	if err != nil {
+		return nil, err
+	}
+	body := map[string]any{"call_id": callID}
 	evs := make([]map[string]any, 0, len(events))
 	for _, e := range events {
 		evs = append(evs, SipEventRowToJSON(e))
 	}
 	body["events"] = evs
 	body["event_count"] = len(events)
-	health, err := GetCallHealth(a.deps.DB, []string{callID})
+	health, err := GetCallHealth(db, []string{callID})
 	if err != nil {
-		httpError(w, http.StatusServiceUnavailable, err.Error())
-		return
+		return nil, err
 	}
 	h, ok := health[callID]
 	body["health"] = CallHealthToJSON(h, ok)
-	turns, err := GetTurnTaking(a.deps.DB, []string{callID})
+	turns, err := GetTurnTaking(db, []string{callID})
 	if err != nil {
-		httpError(w, http.StatusServiceUnavailable, err.Error())
-		return
+		return nil, err
 	}
 	t, ok := turns[callID]
 	body["turn_taking"] = TurnTakingToJSON(t, ok)
-	transcripts, err := GetCallTranscripts(a.deps.DB, callID)
+	transcripts, err := GetCallTranscripts(db, callID)
 	if err != nil {
-		httpError(w, http.StatusServiceUnavailable, err.Error())
-		return
+		return nil, err
 	}
 	list := make([]map[string]any, 0, len(transcripts))
 	for _, tr := range transcripts {
 		list = append(list, TranscriptToJSON(tr))
 	}
 	body["transcripts"] = list
-	writeJSON(w, http.StatusOK, body)
+	return body, nil
+}
+
+// CallStreams returns the RTP streams correlated with a SIP Call-ID, as the
+// call page lists them: the active ones first (with "active": true), then the
+// finished, at most maxStreams of each. The same lookup as /stats?sip_callid=.
+func CallStreams(db *sql.DB, reg Registry, callID string, maxStreams int, silenceThreshold float64) ([]map[string]any, error) {
+	f := filter.NewSearchFilter()
+	f.SIPCallID = callID
+	f.MaxCount = maxStreams
+	var streams []map[string]any
+	if reg != nil {
+		page, _ := stats.PaginateActive(reg.SnapshotRecords(), f)
+		for _, rec := range page {
+			s := ActiveRecordToJSON(rec, silenceThreshold)
+			s["active"] = true
+			streams = append(streams, s)
+		}
+	}
+	rows, err := GetFinishedStreams(db, f)
+	if err != nil {
+		return streams, err
+	}
+	for _, row := range rows {
+		streams = append(streams, FinishedStreamRowToJSON(row, silenceThreshold))
+	}
+	return streams, nil
 }
 
 func (a *App) sipEvents(w http.ResponseWriter, r *http.Request) {

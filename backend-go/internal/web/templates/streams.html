@@ -37,6 +37,7 @@
 <div class="table-wrap">
   <table>
     <thead><tr>
+      {{if and .P.Admin .P.Support}}<th class="sel"><input type="checkbox" data-sel-all title="Select the streams of this page for Send to support"></th>{{end}}
       {{range .C.Cols}}
       <th {{if .Num}}class="num"{{end}}>
         {{- if .URL}}<a href="{{.URL}}" {{if .Sorted}}class="sorted"{{end}}>{{.Label}}{{if .Sorted}}{{if .Desc}} ▼{{else}} ▲{{end}}{{end}}</a>{{else}}{{.Label}}{{end -}}
@@ -47,6 +48,7 @@
       {{$p := .P}}{{$off := .C.Q.Offset}}{{$sev := .C.Sevana}}
       {{range $i, $row := .C.Rows}}
       <tr>
+        {{if and $p.Admin $p.Support}}<td class="sel">{{if $row.stream_id}}<input type="checkbox" data-sel="stream" data-sel-id="{{$row.stream_id}}" title="Select for Send to support">{{end}}</td>{{end}}
         <td class="num muted">{{add $off (add $i 1)}}</td>
         <td>{{$row.start_time}}</td>
         <td class="mono">{{$row.source}}</td>

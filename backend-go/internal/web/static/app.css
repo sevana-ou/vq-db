@@ -196,7 +196,7 @@ td.clip.wide { width: 35%; }
 .chip.neutral { background: color-mix(in srgb, var(--tone-neutral) 16%, transparent); color: var(--tone-neutral); }
 
 /* ---- forms & controls ---- */
-input[type="text"], input[type="search"], select {
+input[type="text"], input[type="search"], input[type="email"], select, .settings-form textarea {
   background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: 6px;
   padding: 7px 10px; font: inherit;
@@ -298,3 +298,16 @@ nav.tabs a.active { border-bottom-color: var(--accent); color: var(--text); }
 .tl-key { font-weight: 600; }
 .tl-key.tl-agent { color: var(--tone-info); }
 .tl-key.tl-synth { color: var(--tone-warning); }
+
+/* Send to support: the lists' tick boxes and the selection bar */
+th.sel, td.sel { width: 1%; padding-right: 0; }
+.sel-bar {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
+  display: flex; gap: 10px; align-items: center; padding: 8px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .18);
+}
+.sel-bar[hidden] { display: none; }
+.settings-form fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.settings-form input[type=email] { width: 100%; }
+progress { width: 100%; height: 10px; }

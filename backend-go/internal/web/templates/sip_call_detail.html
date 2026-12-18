@@ -1,7 +1,8 @@
 {{define "content"}}
 {{$base := .Base}}
 {{with .Data}}
-<p><a href="{{$base}}/ui/sip-calls">← SIP calls</a></p>
+<p class="toolbar"><a href="{{$base}}/ui/sip-calls">← SIP calls</a>
+  {{if and $.Admin $.Support .CallID}}<span class="spacer"></span><a class="btn" href="{{$base}}/ui/admin/support?call={{.CallID}}" title="Send this call's reports, SIP messages and audio to Sevana's support">Send to support…</a>{{end}}</p>
 {{if .Error}}
 <div class="error-banner">{{.Error}}</div>
 {{else}}

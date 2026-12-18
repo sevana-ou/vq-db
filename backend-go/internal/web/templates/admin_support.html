@@ -1,0 +1,97 @@
+{{define "content"}}
+{{$base := .Base}}
+{{template "admin-nav" .}}
+{{with .Data}}
+<div class="card">
+  <h2>Send to support</h2>
+  {{if .Off}}
+  <p class="muted empty">Sending to support is turned off in the config file (<span class="mono">support.enabled: false</span>).</p>
+  {{else}}
+  <p class="muted">Sends the selected SIP calls and streams to Sevana's support (<span class="mono">{{.Host}}</span>) as one zip:
+    their SIP messages, reports, interval history, PVQA detectors, transcripts and, if chosen below, the decoded audio.
+    Support answers by email. Select calls and streams with the tick boxes in the
+    <a href="{{$base}}/ui/sip-calls">SIP calls</a> and <a href="{{$base}}/ui/streams">Streams</a> lists, or with the
+    <b>Send to support</b> button on a call or stream page.</p>
+  {{if .Error}}<div class="error-banner">{{.Error}}</div>{{end}}
+
+  {{if .Items}}
+  <div class="table-wrap section">
+    <table>
+      <thead><tr><th></th><th>Call-ID / stream</th><th>From</th><th>To</th><th>Start</th><th class="num">Streams with audio</th><th class="num">Audio</th></tr></thead>
+      <tbody>
+        {{range .Items}}
+        <tr>
+          <td>{{if eq .Kind "call"}}<span class="chip info">Call</span>{{else}}<span class="chip neutral">Stream</span>{{end}}</td>
+          <td class="clip wide mono" title="{{.ID}}">{{if .Found}}<a href="{{$base}}{{.Link}}">{{.ID}}</a>{{else}}{{.ID}} <span class="chip warning">not found</span>{{end}}</td>
+          <td class="clip" title="{{.Caller}}">{{.Caller}}</td>
+          <td class="clip" title="{{.Callee}}">{{.Callee}}</td>
+          <td>{{if .Start}}{{sipTime .Start}}{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="num">{{if eq .Kind "call"}}{{.Streams}}{{else}}{{if .AudioBytes}}1{{else}}0{{end}}{{end}}</td>
+          <td class="num">{{if .InCall}}<span class="muted" title="Its call is selected too: the stream goes into the call's folder">in its call</span>{{else if .AudioBytes}}{{.AudioSize}}{{else}}<span class="muted">none</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  {{$ro := .NoPassword}}
+  <form method="post" action="{{$base}}/ui/admin/support/send" class="settings-form section" id="support-form">
+    {{range .Calls}}<input type="hidden" name="call" value="{{.}}">{{end}}
+    {{range .Streams}}<input type="hidden" name="stream" value="{{.}}">{{end}}
+    <fieldset>
+      <legend>Include</legend>
+      <label class="check"><input type="checkbox" name="audio"{{if .Opts.Audio}} checked{{end}}> The decoded audio of each stream ({{.AudioSize}})</label>
+      {{if .HasMix}}<label class="check"><input type="checkbox" name="call_mix"{{if .Opts.CallMix}} checked{{end}}> The call recording, one party per channel (about {{.MixSize}} more)</label>{{end}}
+      <label class="check"><input type="checkbox" name="log"{{if .Opts.Log}} checked{{end}}> The end of vq-db's log file (when <span class="mono">logging.db</span> is set)</label>
+      <p class="muted small">About {{.Size}} with the options chosen when the page opened ({{.SizeAll}} with everything); the support system takes up to {{.Limit}}.
+        {{if .TooLarge}}<span class="chip warning">Too large to send: leave out the audio or select fewer calls, or download the bundle and send it another way.</span>{{end}}</p>
+    </fieldset>
+    <label>Kind
+      <select name="kind">
+        <option value="bug"{{if eq .Rep.Kind "bug"}} selected{{end}}>Problem / bug</option>
+        <option value="question"{{if eq .Rep.Kind "question"}} selected{{end}}>Question</option>
+        <option value="feedback"{{if eq .Rep.Kind "feedback"}} selected{{end}}>Feedback</option>
+      </select></label>
+    <label>What is wrong with these calls?
+      <textarea name="message" rows="6" maxlength="20000" placeholder="e.g. Customers report choppy audio on calls to 1001 since Monday; MOS looks fine.">{{.Rep.Message}}</textarea></label>
+    <label>Your email (support replies here)
+      <input type="email" name="email" value="{{.Rep.Email}}" placeholder="name@company.com"></label>
+    <label>Your name
+      <input type="text" name="name" value="{{.Rep.Name}}" maxlength="200"></label>
+    <p class="muted small">The bundle holds the calls' phone numbers / SIP addresses and, with the audio, what was said.
+      Send it only if your organisation allows sharing this data with Sevana.</p>
+    <div class="toolbar">
+      <button type="submit" class="primary"{{if $ro}} disabled{{end}}>Send to support</button>
+      <button type="submit" formaction="{{$base}}/ui/admin/support/download"{{if $ro}} disabled{{end}} title="Save the zip instead of sending it (the message is not needed)">⭳ Download bundle</button>
+      <button type="button" data-sel-clear>Clear the selection</button>
+    </div>
+  </form>
+  {{else}}
+  <p class="muted empty">Nothing is selected.</p>
+  {{end}}
+  {{end}}
+</div>
+
+{{if .Jobs}}
+<div class="card section">
+  <h2>Sent from here</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Started</th><th class="num">Calls</th><th class="num">Streams</th><th>State</th><th>Ticket</th></tr></thead>
+      <tbody>
+        {{range .Jobs}}
+        <tr>
+          <td><a href="{{$base}}/ui/admin/support/job?id={{.ID}}">{{.Created.Format "2006-01-02 15:04:05"}}</a></td>
+          <td class="num">{{.Calls}}</td><td class="num">{{.Streams}}</td>
+          <td>{{template "support-state" .}}</td>
+          <td>{{if .Ticket}}#{{.Ticket}}{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">Kept until vq-db restarts.</p>
+</div>
+{{end}}
+{{end}}
+{{end}}

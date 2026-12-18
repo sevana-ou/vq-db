@@ -28,6 +28,9 @@ type pageData struct {
 	Version string
 	Sevana  bool // show Sevana MOS figures (App.showSevana)
 	Admin   bool // logged in to the admin part
+	// Support: the dashboard offers "Send to support" (the lists' tick
+	// boxes and the call / stream pages' button are shown to admins).
+	Support bool
 	// Indexable: search engines may index this page (the about page with
 	// dashboard.indexing "about"); every other page says noindex.
 	Indexable bool
@@ -43,7 +46,7 @@ var templates = func() map[string]*template.Template {
 	pages := []string{
 		"summary.html", "core.html", "streams.html", "stream_detail.html",
 		"sip_calls.html", "sip_call_detail.html", "chunk_detail.html",
-		"alarms.html", "admin_transcriber.html", "admin_filter.html", "admin_track.html", "admin_webhooks.html", "admin_webhook_edit.html", "login.html", "about.html",
+		"alarms.html", "admin_transcriber.html", "admin_filter.html", "admin_track.html", "admin_webhooks.html", "admin_webhook_edit.html", "admin_support.html", "admin_support_job.html", "login.html", "about.html",
 	}
 	out := make(map[string]*template.Template, len(pages))
 	for _, p := range pages {
@@ -65,6 +68,7 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, page string, data p
 	data.Version = a.deps.Version
 	data.Sevana = a.showSevana()
 	data.Admin = a.auth.isAdmin(r)
+	data.Support = a.supportOn()
 
 	tpl := templates[page]
 	block := "layout.html"

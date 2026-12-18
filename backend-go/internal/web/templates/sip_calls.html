@@ -30,6 +30,7 @@
 <div class="table-wrap">
   <table>
     <thead><tr>
+      {{if and $.Admin $.Support}}<th class="sel"><input type="checkbox" data-sel-all title="Select the calls of this page for Send to support"></th>{{end}}
       <th class="num">#</th><th>Caller</th><th>Callee</th><th>Start time</th>
       <th>Duration</th>{{if .Sevana}}<th title="Worst RTP stream of the call">Sevana MOS</th>{{end}}
       <th title="Worst RTP stream of the call">Network MOS</th><th>Status</th><th>Code</th><th>Details</th>
@@ -38,6 +39,7 @@
       {{$off := .Offset}}
       {{range $i, $row := .Rows}}
       <tr>
+        {{if and $.Admin $.Support}}<td class="sel">{{if $row.call_id}}<input type="checkbox" data-sel="call" data-sel-id="{{$row.call_id}}" title="Select for Send to support">{{end}}</td>{{end}}
         <td class="num muted">{{add $off (add $i 1)}}</td>
         <td class="clip wide" title="{{$row.caller}}">{{$row.caller}}</td>
         <td class="clip wide" title="{{$row.callee}}">{{$row.callee}}</td>

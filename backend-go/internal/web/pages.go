@@ -523,23 +523,7 @@ func (a *App) sipCallDetailPage(w http.ResponseWriter, r *http.Request) {
 
 	// Streams correlated by SIP Call-ID: active first, then finished — same
 	// lookup the JSON /stats?sip_callid=… does.
-	f := filter.NewSearchFilter()
-	f.SIPCallID = callID
-	f.MaxCount = a.deps.MaxStreams
-	var streams []map[string]any
-	if a.deps.Registry != nil {
-		page, _ := stats.PaginateActive(a.deps.Registry.SnapshotRecords(), f)
-		for _, rec := range page {
-			s := api.ActiveRecordToJSON(rec, a.deps.SilenceRatioThreshold)
-			s["active"] = true
-			streams = append(streams, s)
-		}
-	}
-	if rows, err := api.GetFinishedStreams(a.deps.DB, f); err == nil {
-		for _, row := range rows {
-			streams = append(streams, api.FinishedStreamRowToJSON(row, a.deps.SilenceRatioThreshold))
-		}
-	}
+	streams, _ := api.CallStreams(a.deps.DB, a.deps.Registry, callID, a.deps.MaxStreams, a.deps.SilenceRatioThreshold)
 
 	var health any
 	if h, err := api.GetCallHealth(a.deps.DB, []string{callID}); err == nil {

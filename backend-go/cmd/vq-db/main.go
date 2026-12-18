@@ -34,6 +34,7 @@ import (
 	"github.com/sevana-ou/vq-db/internal/model"
 	"github.com/sevana-ou/vq-db/internal/pvqa"
 	"github.com/sevana-ou/vq-db/internal/state"
+	"github.com/sevana-ou/vq-db/internal/support"
 	"github.com/sevana-ou/vq-db/internal/transcribe"
 	"github.com/sevana-ou/vq-db/internal/web"
 	"github.com/sevana-ou/vq-db/internal/webhook"
@@ -216,6 +217,9 @@ func run() int {
 		slog.Info("dashboard.root is deprecated and ignored — the dashboard is embedded in the binary", "root", cfg.DashboardRoot)
 	}
 	ui := web.NewApp(deps)
+	if cfg.Support.Enabled {
+		ui.SetSupport(buildSupport(cfg, deps))
+	}
 	deps.UI = ui.Handler()
 	deps.AdminCheck = ui.AdminRequest
 	app := api.NewApp(deps)
@@ -535,4 +539,42 @@ func msOrZero(t time.Time) int64 {
 		return 0
 	}
 	return t.UnixMilli()
+}
+
+// buildSupport sets up the admin panel's "Send to support" (the support:
+// block). The manifest records a few settings that explain what the data
+// shows; never a password, key, URL or command.
+func buildSupport(cfg *config.Config, deps api.Deps) *support.Service {
+	src := &support.Source{
+		DB:                    deps.DB,
+		Registry:              deps.Registry,
+		Snapshot:              deps.Snapshot,
+		AgentID:               cfg.AgentID,
+		AgentName:             cfg.AgentName,
+		Version:               version,
+		MaxStreams:            cfg.MaxStreams,
+		SilenceRatioThreshold: cfg.SilenceRatioThreshold,
+		LogFile:               cfg.LogFile,
+		Settings: map[string]any{
+			"db_engine":               cfg.DBEngine,
+			"good_mos_threshold":      cfg.GoodMosThreshold,
+			"silence_ratio_threshold": cfg.SilenceRatioThreshold,
+			"sevana_mos":              cfg.SevanaMos,
+			"records_lifetime_s":      cfg.RecordsLifetimeS,
+			"audio_lifetime_s":        cfg.AudioLifetimeS,
+			"records_limit":           cfg.RecordsLimit,
+			"store_sip_filter":        len(cfg.StoreSipFilter) > 0,
+			"ghost_stream_timeout_s":  cfg.GhostStreamTimeoutS,
+			"pvqa_config":             cfg.PvqaConfig != "",
+			"transcriber_enabled":     cfg.Transcriber.Enabled,
+			"alarm_rules":             len(cfg.Alarms),
+		},
+	}
+	return support.NewService(support.Config{
+		Enabled:     cfg.Support.Enabled,
+		URL:         cfg.Support.URL,
+		AppKey:      cfg.Support.AppKey,
+		MaxUploadMB: cfg.Support.MaxUploadMB,
+		Timeout:     time.Duration(cfg.Support.TimeoutS) * time.Second,
+	}, src)
 }

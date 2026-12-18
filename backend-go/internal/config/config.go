@@ -91,6 +91,9 @@ type Config struct {
 
 	// Webhooks: the top-level `webhooks:` block (see WebhooksConfig).
 	Webhooks WebhooksConfig
+
+	// Support: the top-level `support:` block (see SupportConfig).
+	Support SupportConfig
 	// PublicURL (dashboard.public-url) is the dashboard's address as webhook
 	// receivers reach it; payloads then link to the stream and call pages.
 	PublicURL string
@@ -139,7 +142,32 @@ func defaults() Config {
 			UISettings:   true,
 		},
 		Webhooks: WebhooksConfig{UISettings: true},
+		Support: SupportConfig{
+			Enabled:     true,
+			URL:         DefaultSupportURL,
+			MaxUploadMB: 200,
+			TimeoutS:    1800,
+		},
 	}
+}
+
+// DefaultSupportURL is Sevana's support system (feedbackd), where the
+// dashboard's "Send to support" uploads its bundles.
+const DefaultSupportURL = "https://support.sevana.biz"
+
+// SupportConfig is the `support:` block: the admin panel's "Send to support"
+// packs the selected SIP calls and streams (reports, SIP messages and the
+// decoded audio) into one zip and uploads it to Sevana's support system.
+// Nothing is sent unless an admin does so; `support: false` removes the
+// feature from the dashboard.
+type SupportConfig struct {
+	Enabled bool
+	URL     string // the support system's base URL (POST <url>/api/v1/feedback)
+	AppKey  string // X-App-Key; empty = the key built into vq-db
+	// MaxUploadMB is the largest bundle sent (the support system's limit for
+	// vq-db); a larger one can still be downloaded.
+	MaxUploadMB int
+	TimeoutS    int // one upload
 }
 
 // WebhooksConfig is the `webhooks:` block: HTTP endpoints vq-db POSTs call and
@@ -496,6 +524,7 @@ func parse(doc any) *Config {
 	cfg.Alarms = parseAlarms(nestedGet(doc, "alarm"))
 	parseTranscriber(&cfg.Transcriber, nestedGet(doc, "transcriber"))
 	parseWebhooks(&cfg.Webhooks, nestedGet(doc, "webhooks"))
+	parseSupport(&cfg.Support, nestedGet(doc, "support"))
 	cfg.PublicURL = strings.TrimSpace(asString(nestedGet(doc, "dashboard", "public-url")))
 	cfg.Indexing = indexingMode(nestedGet(doc, "dashboard", "indexing"))
 
@@ -626,6 +655,32 @@ func parseTranscriber(t *TranscriberConfig, v any) {
 			if n := ParseDurationSeconds(raw); n > 0 {
 				*d.dst = n
 			}
+		}
+	}
+}
+
+// parseSupport reads the `support:` block over the defaults. A bare
+// `support: false` turns the feature off.
+func parseSupport(c *SupportConfig, v any) {
+	if b, ok := v.(bool); ok {
+		c.Enabled = b
+		return
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	c.Enabled = asBool(m["enabled"], true)
+	if u := strings.TrimRight(strings.TrimSpace(asString(m["url"])), "/"); u != "" {
+		c.URL = u
+	}
+	c.AppKey = strings.TrimSpace(asString(m["app-key"]))
+	if n := asInt(m["max-upload-mb"], 0); n > 0 {
+		c.MaxUploadMB = n
+	}
+	if raw, ok := m["timeout"]; ok && raw != nil {
+		if n := ParseDurationSeconds(raw); n > 0 {
+			c.TimeoutS = n
 		}
 	}
 }

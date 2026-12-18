@@ -13,12 +13,14 @@ import (
 	"strings"
 
 	"github.com/sevana-ou/vq-db/internal/api"
+	"github.com/sevana-ou/vq-db/internal/support"
 )
 
 // App renders the embedded dashboard.
 type App struct {
-	deps api.Deps
-	auth *adminAuth
+	deps    api.Deps
+	auth    *adminAuth
+	support *support.Service // nil: no "Send to support" (SetSupport)
 }
 
 // NewApp constructs the dashboard UI over the same dependencies as the API.

@@ -469,3 +469,22 @@ func TestLoadOtherYAMLErrorNamesFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestSupportParsed(t *testing.T) {
+	def := parse(map[string]any{}).Support
+	if !def.Enabled || def.URL != DefaultSupportURL || def.AppKey != "" || def.MaxUploadMB != 200 || def.TimeoutS != 1800 {
+		t.Fatalf("defaults = %+v", def)
+	}
+	s := parse(map[string]any{"support": map[string]any{
+		"url": " https://support.example.com/ ", "app-key": "k", "max-upload-mb": 50, "timeout": "10m",
+	}}).Support
+	if !s.Enabled || s.URL != "https://support.example.com" || s.AppKey != "k" || s.MaxUploadMB != 50 || s.TimeoutS != 600 {
+		t.Fatalf("parsed = %+v", s)
+	}
+	if parse(map[string]any{"support": false}).Support.Enabled {
+		t.Error("support: false should turn it off")
+	}
+	if parse(map[string]any{"support": map[string]any{"enabled": false}}).Support.Enabled {
+		t.Error("enabled: false should turn it off")
+	}
+}

@@ -261,8 +261,20 @@ construction (the writer lives on the bus goroutine).
   Authorization value and drops them when the URL's host changes. `api`
   reaches it only through `Deps.Webhooks`. Fires independently of
   `store-sip-filter`.
+- `internal/support/` — "Send to support" (docs/vq_db_api.md "Send to
+  support", the `support:` block, on by default): `bundle.go` writes the zip
+  of the selected calls / streams through the `api` read functions
+  (`api.SipCallBody`, `api.CallStreams`, `/streamhistory`, the audio),
+  `client.go` posts it to Sevana's feedbackd (`POST /api/v1/feedback`,
+  `X-App-Key` = `DefaultAppKey` unless `support.app-key`; the sibling repo
+  `support-system`, which gives vq-db its own body limit with
+  `FEEDBACKD_APP_MAX_BODY_MB`), `service.go` runs one send at a time in the
+  background (jobs in memory). Admins only: `web/support.go` (`/ui/admin/support`,
+  `send`, `download`, `job`), the lists' tick boxes and the selection bar
+  (`app.js`, sessionStorage) render only for `.Admin` and `.Support`. The
+  manifest's settings must never carry a secret, URL or command.
 - **Admin panel** (`web/admin.go`, `/ui/admin/`): transcription service,
-  transcription filter, vq-core track list, webhooks. `adminGate` guards every route
+  transcription filter, vq-core track list, webhooks, send to support. `adminGate` guards every route
   (except login): `dashboard.admin-password` (`vq-db --hash-password` →
   PBKDF2, or clear text; empty = read-only), session cookie from `web/auth.go`
   (HMAC-signed expiry; session or 30 days "Remember me"; key = DB secret
@@ -279,7 +291,7 @@ construction (the writer lives on the bus goroutine).
 
 Config is the shared `vq-monitor.cfg` YAML (same file vq-core reads); only the
 `logging`, `server.instance`, `server.zeromq-*`, `server.track-resync-interval`,
-`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `webhooks`, `dashboard` (incl. `admin-password`, `public-url`, `indexing`), and `database`
+`server.ghost-stream-timeout`, `server.pidfile-db`, `pvqa.config`, `alarm`, `transcriber`, `webhooks`, `support`, `dashboard` (incl. `admin-password`, `public-url`, `indexing`), and `database`
 blocks are used (`internal/config/config.go`). Defaults: PUB bus 9125, control
 9127, dashboard 9126 (the bundle's sample config uses 9146, the port installs
 have always had). The `dashboard` block also carries quality tuning: `good-mos-threshold`
@@ -328,8 +340,9 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
   `sip-call/{id}`, `chunk/{id}/{ts}`, `alarms`, `about` (public capabilities
   page, `web/about.go`), and the admin panel
   `admin/` (`transcriber`, `filter`, `track`, `webhooks`, `webhooks/edit`,
-  `login`, with POSTs `transcriber/save|reset|test`, `filter/add|remove|clear`,
-  `track/add|remove|clear`, `webhooks/save|delete|toggle|test|reset`,
+  `support`, `support/job`, `login`, with POSTs `transcriber/save|reset|test`,
+  `filter/add|remove|clear`, `track/add|remove|clear`,
+  `webhooks/save|delete|toggle|test|reset`, `support/send|download`,
   `transcribe`, `login`, `logout`); `track`,
   `transcriber` and `login` redirect there. `/` and `/{$}` redirect to `/ui/summary`; the
   API mux also maps legacy `/#/route` hash links client-side.
