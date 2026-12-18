@@ -9,7 +9,7 @@ The turn-taking estimate of one SIP call, reduced to a verdict that a PBX can br
 The shortest request names only the call: `GET /agent_detection?call_id=<Call-ID>`. Parameters:
 
 - **`call_id`** (required): the SIP Call-ID, exact match. URL-encode it (the `@`).
-- **`format`** (optional): `json` (default), `text` or `parties`. `text` answers the bare class word, no newline, as `text/plain`. `parties` answers each party's own class the same way, joined by `/` in the order of the JSON `parties` (e.g. `human/unknown`: one party measured, the other not yet); with `party_ip` only that party's word, and while no party is known yet (or on `error`) the single class word. A party's class there is its turn-taking class once it has a score and `min_turns` turns, else `agent` when its voice score or provisional value is 0.6 or more, else `unknown`. The order is the order vq-core lists the parties in, not caller then callee: to ask about one side, use `party_ip`.
+- **`format`** (optional): `json` (default) or `text`. `text` answers, as `text/plain` with no newline, each party's own class joined by `/` in the order of the JSON `parties`, e.g. `human/unknown` (one party measured, the other not yet) or `human/agent`; with `party_ip` only that party's word (`agent`). While no party is known yet, and on `error`, it is the single word of `class`. A party's class there is its turn-taking class once it has a score and `min_turns` turns, else `agent` when its voice score or provisional value is 0.6 or more, else `unknown`. The order is the order vq-core lists the parties in, not caller then callee: to ask about one side, use `party_ip`.
 - **`wait`** (optional): seconds to hold the request, decimals allowed, at most 60. The answer comes as soon as the verdict is `agent` (also the early one from the voice) or `human`, the estimate is final, or the call ends or fails; otherwise when the time runs out, with what is known then. Default 0: answer at once.
 - **`min_turns`** (optional): a party with fewer turns than this has no turn-taking class (the voice may still give `agent`). Default 0: whenever vq-core gives a score.
 - **`party_ip`** (optional): take the verdict from the party whose RTP **source** is this address: an IP (`10.0.0.2`, `2001:db8::2`) or `ip:port` (`[2001:db8::2]:5000` for IPv6). Without it the highest-scoring party is taken, as the dashboard's 🤖 chip does. An address that matches neither party of the call gives `error` (`unknown` while only one party is seen).
@@ -54,7 +54,7 @@ With `format=text` the body is the bare word `error` in all four. vq-db learns o
   "score":      0.92,               // that party's score; null for none
   "turns":      6,                  // that party's turns; null for none
   "synthetic_score": 0.41,          // that party's voice score (below); null for none
-  "classes":    ["human", "agent"], // each party's own class, in the order of parties (format=parties)
+  "classes":    ["human", "agent"], // each party's own class, in the order of parties (the format=text answer)
   "error":      null,               // why class is "error"; null otherwise
   "min_turns":  0,
   "party_ip":   null,               // as given
@@ -68,7 +68,7 @@ With `format=text` the body is the bare word `error` in all four. vq-db learns o
 
 `parties` holds both directions with the figures of `turn_taking.parties` plus each party's own `class` (not subject to `min_turns`).
 
-**Voice score.** Each party also carries PVQA's synthetic speech score of its stream, a second and independent cue: `synthetic_score` (0-1, how much the voice sounds like TTS; `null` until the stream holds about 20 s of speech, or when vq-core does not run the analysis), `synthetic_speech_s` (the speech it rests on) and `synthetic_provisional_score` (the early, less reliable value from about 10 s of speech, `null` once the score exists). The top-level `synthetic_score` is that of the party the class comes from. Before vq-core's first turn-taking estimate of the call (`status: "none"`), `parties` lists the call's streams instead, with `has_score: false` and these voice figures, so the voice can be read from the first interval report on. These figures give `class` only while turn taking gives none (above) and are not themselves in the `format=text` answer: a caller may combine them by its own rule, e.g. act only when `class` is `agent` and `synthetic_score` is 0.6 or more. They come from the stream's stored reports, so during a call they are as old as its latest interval report (about 10 s), and after it they are the final ones. Below 0.4 reads as likely human, 0.6 or more as likely synthetic; many TTS voices score in between or lower, so a low score does not rule an agent out.
+**Voice score.** Each party also carries PVQA's synthetic speech score of its stream, a second and independent cue: `synthetic_score` (0-1, how much the voice sounds like TTS; `null` until the stream holds about 20 s of speech, or when vq-core does not run the analysis), `synthetic_speech_s` (the speech it rests on) and `synthetic_provisional_score` (the early, less reliable value from about 10 s of speech, `null` once the score exists). The top-level `synthetic_score` is that of the party the class comes from. Before vq-core's first turn-taking estimate of the call (`status: "none"`), `parties` lists the call's streams instead, with `has_score: false` and these voice figures, so the voice can be read from the first interval report on. These figures give `class` only while turn taking gives none (above), and a party's word in the `format=text` answer only while that party has no turn-taking score; the figures themselves are not in it: a caller may combine them by its own rule, e.g. act only when `class` is `agent` and `synthetic_score` is 0.6 or more. They come from the stream's stored reports, so during a call they are as old as its latest interval report (about 10 s), and after it they are the final ones. Below 0.4 reads as likely human, 0.6 or more as likely synthetic; many TTS voices score in between or lower, so a low score does not rule an agent out.
 
 ## Timing and limits
 
@@ -76,13 +76,15 @@ The turn-taking score comes from conversation timing, so it needs several exchan
 
 ## Asterisk
 
-The shortest dialplan step asks by the channel's SIP Call-ID and gets one word back:
+The shortest dialplan step asks by the channel's SIP Call-ID and gets one word per party back (`human/agent`); `=~` tests whether any party is an agent:
 
 ```
 same => n,Set(VQ_CALLID=${CHANNEL(pjsip,call-id)})
 same => n,Set(VQ_CLASS=${CURL(http://vq-db:9146/agent_detection?format=text&call_id=${URIENCODE(${VQ_CALLID})})})
-same => n,GotoIf($["${VQ_CLASS}" = "agent"]?machine)
+same => n,GotoIf($["${VQ_CLASS}" =~ "agent"]?machine)
 ```
+
+To ask about one side only, add `&party_ip=` with its RTP address: the answer is then that party's single word, and `= "agent"` tests it.
 
 The same with the JSON answer, read by `JSON_DECODE()` (module `func_json`). JSON is the way to the voice score and the error reason, which the text answer does not carry:
 

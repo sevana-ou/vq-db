@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,6 +20,23 @@ func ttParties(callerScore, calleeScore float64, turns uint32) []model.TurnTakin
 		{StreamID: "s-caller", Source: "10.0.0.1:4000", Destination: "10.0.0.2:5000", HasScore: true, Score: callerScore, Turns: turns},
 		{StreamID: "s-callee", Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000", HasScore: true, Score: calleeScore, Turns: turns},
 	}
+}
+
+// textOf is what format=text answers for a JSON answer: its classes joined
+// by "/", or its class while there are none.
+func textOf(body map[string]any) string {
+	cl, _ := body["classes"].([]any)
+	if len(cl) == 0 {
+		return fmt.Sprint(body["class"])
+	}
+	out := ""
+	for i, c := range cl {
+		if i > 0 {
+			out += "/"
+		}
+		out += fmt.Sprint(c)
+	}
+	return out
 }
 
 func agentDetectionApp(t *testing.T) (*App, *db.Writer, *state.TurnTakingCache) {
@@ -150,7 +168,7 @@ func TestAgentDetectionMinTurnsAndUncertain(t *testing.T) {
 		t.Errorf("min_turns with party_ip: %v", body)
 	}
 	cache.Update(model.TurnTaking{CallID: "c2", Parties: ttParties(0.4, 0.5, 5)})
-	if _, body := getText(t, app, "/agent_detection?call_id=c2&format=text"); body != "uncertain" {
+	if _, body := getText(t, app, "/agent_detection?call_id=c2&format=text"); body != "uncertain/uncertain" {
 		t.Errorf("uncertain: %q", body)
 	}
 	cache.Update(model.TurnTaking{CallID: "c3", Parties: []model.TurnTakingParty{{Source: "10.0.0.1:1", Turns: 9, NotAnalysable: "music"}}})
@@ -190,7 +208,7 @@ func TestAgentDetectionTextFormat(t *testing.T) {
 	cache.Update(model.TurnTaking{CallID: "c1", Parties: ttParties(0.1, 0.92, 4)})
 	rec := httptest.NewRecorder()
 	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agent_detection?call_id=c1&format=text", nil))
-	if rec.Code != 200 || rec.Body.String() != "agent" || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+	if rec.Code != 200 || rec.Body.String() != "human/agent" || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 		t.Errorf("code=%d body=%q type=%q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
 	}
 }
@@ -207,7 +225,7 @@ func TestAgentDetectionWaitWakesOnUpdate(t *testing.T) {
 	}()
 	start := time.Now()
 	code, body := getText(t, app, "/agent_detection?call_id=c1&wait=10&format=text")
-	if code != 200 || body != "agent" {
+	if code != 200 || body != "human/agent" {
 		t.Errorf("code=%d body=%q", code, body)
 	}
 	if d := time.Since(start); d < 150*time.Millisecond || d > 3*time.Second {
@@ -360,8 +378,8 @@ func TestAgentDetectionClassFromVoice(t *testing.T) {
 		t.Helper()
 		_, body := getJSON(t, app, "/agent_detection?call_id=c1"+query)
 		_, text := getText(t, app, "/agent_detection?call_id=c1&format=text"+query)
-		if body["class"] != text {
-			t.Errorf("%q: json class %v, text %q", query, body["class"], text)
+		if want := textOf(body); want != text {
+			t.Errorf("%q: json classes %v, text %q", query, body["classes"], text)
 		}
 		return body, text
 	}
@@ -381,7 +399,7 @@ func TestAgentDetectionClassFromVoice(t *testing.T) {
 	// The callee's provisional value sounds synthetic.
 	w.AddInterval(model.StreamReport{StreamID: callee, EndMs: 20000, SipCallID: "c1", HasSynthetic: true, SyntheticProvisional: &high, SyntheticSpeechS: 11})
 	body, text := get("")
-	if text != "agent" || body["class_source"] != "synthetic_provisional" || body["party"] != 1.0 ||
+	if text != "unknown/agent" || body["class_source"] != "synthetic_provisional" || body["party"] != 1.0 ||
 		body["score"] != nil || body["synthetic_score"] != nil || body["status"] != "none" {
 		t.Errorf("provisional: %v", body)
 	}
@@ -425,13 +443,13 @@ func TestAgentDetectionClassFromVoice(t *testing.T) {
 	}
 }
 
-// format=parties answers every party's own class, joined by "/".
+// format=text answers every party's own class, joined by "/".
 func TestAgentDetectionPartiesFormat(t *testing.T) {
 	app, w, cache := agentDetectionApp(t)
 	w.AddSipCallStart(model.SipCallStart{CallID: "c1", Timestamp: 1000, SetupCode: 200})
 	text := func(query string) (int, string) {
 		t.Helper()
-		return getText(t, app, "/agent_detection?call_id=c1&format=parties"+query)
+		return getText(t, app, "/agent_detection?call_id=c1&format=text"+query)
 	}
 
 	// Call known, no party yet: the call's class.
@@ -445,9 +463,6 @@ func TestAgentDetectionPartiesFormat(t *testing.T) {
 	cache.Update(model.TurnTaking{CallID: "c1", Timestamp: 20000, Parties: parties})
 	if _, body := text(""); body != "human/unknown" {
 		t.Errorf("one scored: %q", body)
-	}
-	if _, body := getText(t, app, "/agent_detection?call_id=c1&format=text"); body != "human" {
-		t.Errorf("format=text keeps the call's single class: %q", body)
 	}
 	_, js := getJSON(t, app, "/agent_detection?call_id=c1")
 	if cl, _ := js["classes"].([]any); len(cl) != 2 || cl[0] != "human" || cl[1] != "unknown" {
@@ -468,7 +483,7 @@ func TestAgentDetectionPartiesFormat(t *testing.T) {
 	if code, body := text("&party_ip=10.9.9.9"); code != 404 || body != "error" {
 		t.Errorf("unmatched party_ip: %d %q", code, body)
 	}
-	if code, body := getText(t, app, "/agent_detection?call_id=nope&format=parties"); code != 404 || body != "error" {
+	if code, body := getText(t, app, "/agent_detection?call_id=nope&format=text"); code != 404 || body != "error" {
 		t.Errorf("unknown call: %d %q", code, body)
 	}
 }

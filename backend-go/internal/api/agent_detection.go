@@ -47,10 +47,9 @@ type agentDetectionQuery struct {
 	wait     time.Duration
 	minTurns uint32
 	partyIP  string
-	text     bool
-	// perParty (format=parties): the text answer is every party's class,
-	// joined by "/" in the order of parties.
-	perParty bool
+	// text (format=text): every party's class, joined by "/" in the order
+	// of parties, or the bare class word while no party is known.
+	text bool
 }
 
 // What a class rests on (class_source).
@@ -130,7 +129,7 @@ func (a *App) agentDetection(w http.ResponseWriter, r *http.Request) {
 		status, res.class = http.StatusNotFound, classError
 	}
 	if q.text {
-		if q.perParty && fault == "" {
+		if fault == "" {
 			writeText(w, status, a.partyClassText(q, &res))
 			return
 		}
@@ -155,10 +154,8 @@ func parseAgentDetectionQuery(r *http.Request) (agentDetectionQuery, string) {
 	case "", "json":
 	case "text":
 		q.text = true
-	case "parties":
-		q.text, q.perParty = true, true
 	default:
-		return q, "format must be json, text or parties"
+		return q, "format must be json or text"
 	}
 	if q.callID == "" {
 		return q, "call_id is required"
@@ -505,7 +502,7 @@ func partyClasses(parties []model.TurnTakingParty, voice []map[string]any, q age
 	return out
 }
 
-// partyClassText is the format=parties answer: the parties' classes joined
+// partyClassText is the format=text answer: the parties' classes joined
 // by "/" ("human/unknown"), or the call's class while no party is known.
 func (a *App) partyClassText(q agentDetectionQuery, res *agentDetectionResult) string {
 	a.answeredParties(q, res)
