@@ -30,38 +30,3 @@ func TestAgentDetectionCallerFirst(t *testing.T) {
 		t.Errorf("json: %v", body)
 	}
 }
-
-func TestPartyRoles(t *testing.T) {
-	a := model.TurnTakingParty{Source: "10.0.0.1:4000", Destination: "10.0.0.2:5000"}
-	b := model.TurnTakingParty{Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000"}
-	for _, c := range []struct {
-		name  string
-		media callMedia
-		in    []model.TurnTakingParty
-		roles []string
-	}{
-		{"no sdp", callMedia{}, []model.TurnTakingParty{b, a}, []string{"", ""}},
-		{"exact", callMedia{caller: []string{"10.0.0.1:4000"}, callee: []string{"10.0.0.2:5000"}}, []model.TurnTakingParty{b, a}, []string{"callee", "caller"}},
-		// The caller behind a NAT: its SDP shows a private address; the
-		// callee's address still decides, and the caller's port differs.
-		{"nat", callMedia{caller: []string{"192.168.1.5:7000"}, callee: []string{"10.0.0.2:5000"}}, []model.TurnTakingParty{b, a}, []string{"callee", "caller"}},
-		{"port only differs", callMedia{caller: []string{"10.0.0.1:9999"}}, []model.TurnTakingParty{a, b}, []string{"caller", "callee"}},
-		// Both on one host: the IPs alone cannot tell, the ports do.
-		{"one host", callMedia{caller: []string{"10.0.0.1:4000"}, callee: []string{"10.0.0.1:6000"}},
-			[]model.TurnTakingParty{{Source: "10.0.0.1:6000", Destination: "10.0.0.1:4000"}, {Source: "10.0.0.1:4000", Destination: "10.0.0.1:6000"}},
-			[]string{"callee", "caller"}},
-		{"clash", callMedia{caller: []string{"10.0.0.1:4000", "10.0.0.2:5000"}}, []model.TurnTakingParty{a, b}, []string{"", ""}},
-	} {
-		got := c.media.roles(c.in)
-		if len(got) != len(c.roles) || got[0] != c.roles[0] || got[1] != c.roles[1] {
-			t.Errorf("%s: roles %v, want %v", c.name, got, c.roles)
-		}
-		ordered := c.media.order(c.in)
-		if c.roles[0] == "callee" && ordered[0] != c.in[1] {
-			t.Errorf("%s: not reordered: %v", c.name, ordered)
-		}
-		if c.roles[0] != "callee" && ordered[0] != c.in[0] {
-			t.Errorf("%s: reordered: %v", c.name, ordered)
-		}
-	}
-}

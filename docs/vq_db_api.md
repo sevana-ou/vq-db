@@ -858,7 +858,7 @@ Stream events also carry **`stream`**: `{ "link_id", "src_ip", "src_port", "dst_
 - **`stream.quality`**: `state` (`poor` / `good`), `mos`, `mos_source` (`sevana_mos` / `network_mos`), `threshold`, `metrics` (as `stream.report`)
 - **`stream.synthetic_speech`**: `final`, `synthetic_score` (`null` until about 20 s of speech), `synthetic_speech_s`, `synthetic_provisional_score` (when vq-core sends one), `previous_score`
 
-`call.agent_detection` parties: each party's turn-taking figures (as `turn_taking.parties` in `/sip_call`), plus `score` (`null` while `has_score` is false), `previous_score` (the party's score in the previous event, `null` when none) and `class`: `agent` (score ≥ 0.7), `human` (≤ 0.3), `uncertain` between, `unknown` without a score.
+`call.agent_detection` parties: each party's turn-taking figures (as `turn_taking.parties` in `/sip_call`), plus `score` (`null` while `has_score` is false), `previous_score` (the party's score in the previous event, `null` when none) and `class`: `agent` (score ≥ 0.7), `human` (≤ 0.3), `uncertain` between, `unknown` without a score. The caller's party comes first, the callee's second, with `role` `caller` / `callee`, by the media addresses the peers advertised in SDP, as in `GET /agent_detection`; when SDP does not decide, vq-core's order and `role` `null`.
 
 **`min_score_change`** (`min-score-change` in the config file): with 0, the default, `call.agent_detection` is sent on every change of the estimate. Set to e.g. `0.05`, it is sent to that subscription only when a party's score moved at least that much since the last event sent to it, or a score appeared or went away; the final estimate is always sent.
 

@@ -74,7 +74,7 @@ type agentDetectionResult struct {
 	read    bool
 	// media tells the caller's party from the callee's; parties are
 	// answered caller first.
-	media callMedia
+	media model.CallMedia
 }
 
 // decisive: a waiting request may return.
@@ -208,7 +208,7 @@ func (a *App) lookupAgentDetection(q agentDetectionQuery, withDB bool) (agentDet
 		}
 	}
 	res.media = getCallMedia(a.deps.DB, q.callID)
-	res.estimate.Parties = res.media.order(res.estimate.Parties)
+	res.estimate.Parties = res.media.Order(res.estimate.Parties)
 	res.party, res.class = pickAgentParty(res.estimate.Parties, q)
 	if res.class != model.ClassUnknown {
 		res.source = sourceTurnTaking
@@ -231,7 +231,7 @@ func (a *App) answeredParties(q agentDetectionQuery, res *agentDetectionResult) 
 	}
 	res.parties = res.estimate.Parties
 	if !res.has {
-		res.parties = res.media.order(a.callStreamParties(q.callID))
+		res.parties = res.media.Order(a.callStreamParties(q.callID))
 	}
 	res.voice = a.partySynthetic(q.callID, res.parties)
 	res.read = true
@@ -450,7 +450,7 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 	if res.party >= len(list) {
 		res.party = -1
 	}
-	roles := res.media.roles(list)
+	roles := res.media.Roles(list)
 	for i, p := range list {
 		m := turnTakingPartyJSON(p)
 		m["role"] = nil

@@ -192,7 +192,8 @@ construction (the writer lives on the bus goroutine).
   `unknown` only means "not measured yet";
   `format=text` returns each party's own class joined by `/` for Asterisk
   `CURL()` (`human/unknown`; JSON `classes`; one word with `party_ip`),
-  caller first: `api/party_role.go` matches the parties' RTP addresses against
+  caller first (the webhooks' `call.agent_detection` too): `model.CallMedia`
+  (`model/party_role.go`) matches the parties' RTP addresses against
   the SDP media addresses of the call-start event (`rtpmon_sip_events`
   `caller_rtp` / `callee_rtp`), else vq-core's order; the JSON adds each
   party's `synthetic_score` (from its stream's reports by `link_id`; not part of the class). `Stream.synthetic_speech` lands in the

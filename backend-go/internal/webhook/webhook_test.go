@@ -480,3 +480,39 @@ func TestNoWorkWithoutSubscribers(t *testing.T) {
 		t.Error("stats without subscriptions")
 	}
 }
+
+// call.agent_detection lists the caller's party first, by the SDP media
+// addresses, also for a call that started before vq-db did.
+func TestAgentDetectionCallerFirst(t *testing.T) {
+	start := callStart()
+	start.Caller.RtpAddresses = []string{"10.0.0.1:4000"}
+	start.Callee.RtpAddresses = []string{"10.0.0.2:5000"}
+	callee := model.TurnTakingParty{StreamID: "b", Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000", HasScore: true, Score: 0.9, Turns: 4}
+	caller := model.TurnTakingParty{StreamID: "a", Source: "10.0.0.1:4000", Destination: "10.0.0.2:5000", HasScore: true, Score: 0.1, Turns: 4}
+	check := func(name string, h *hub, c *capture) {
+		t.Helper()
+		h.observe(model.TurnTaking{CallID: "call-1@pbx", Parties: []model.TurnTakingParty{callee, caller}})
+		ps := c.last(t).Data["parties"].([]map[string]any)
+		if ps[0]["stream_id"] != "a" || ps[0]["role"] != "caller" || ps[1]["stream_id"] != "b" || ps[1]["role"] != "callee" {
+			t.Errorf("%s: parties %v", name, ps)
+		}
+	}
+	h, c := testHub(nil)
+	h.observe(start)
+	check("live", h, c)
+
+	w := testWriter(t)
+	if err := w.AddSipCallStart(start); err != nil {
+		t.Fatal(err)
+	}
+	h, c = testHub(w)
+	check("from the database", h, c)
+
+	// No SDP: vq-core's order, no role.
+	h, c = testHub(nil)
+	h.observe(callStart())
+	h.observe(model.TurnTaking{CallID: "call-1@pbx", Parties: []model.TurnTakingParty{callee, caller}})
+	if ps := c.last(t).Data["parties"].([]map[string]any); ps[0]["stream_id"] != "b" || ps[0]["role"] != nil {
+		t.Errorf("no sdp: %v", ps)
+	}
+}

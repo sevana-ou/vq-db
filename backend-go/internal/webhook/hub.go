@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/sevana-ou/vq-db/internal/api"
 	"github.com/sevana-ou/vq-db/internal/model"
 )
 
@@ -27,8 +28,9 @@ type hub struct {
 
 type callInfo struct {
 	from, to, fromUA, toUA string
-	known                  bool  // From / To came from signalling
-	endedAt                int64 // ms; 0 while running
+	known                  bool            // From / To came from signalling
+	endedAt                int64           // ms; 0 while running
+	media                  model.CallMedia // SDP media addresses: caller's party first
 }
 
 type turnState struct {
@@ -73,7 +75,8 @@ func (h *hub) observe(event any) {
 	case model.StreamReport:
 		h.onReport(e, false, now)
 	case model.SipCallStart:
-		h.calls[e.CallID] = &callInfo{from: e.Caller.Aor, to: e.Callee.Aor, fromUA: e.Caller.UserAgent, toUA: e.Callee.UserAgent, known: true}
+		h.calls[e.CallID] = &callInfo{from: e.Caller.Aor, to: e.Callee.Aor, fromUA: e.Caller.UserAgent, toUA: e.Callee.UserAgent, known: true,
+			media: model.CallMedia{Caller: e.Caller.RtpAddresses, Callee: e.Callee.RtpAddresses}}
 		d := map[string]any{
 			"sip": h.callSip(e.CallID), "timestamp_ms": e.Timestamp, "invite_timestamp_ms": e.InviteTimestamp,
 			"setup_code": e.SetupCode, "from_codecs": e.Caller.Codecs, "to_codecs": e.Callee.Codecs,
@@ -167,12 +170,13 @@ func (h *hub) lookupCall(callID string) *callInfo {
 	}
 	c := &callInfo{}
 	if h.db != nil {
-		var from, to, fromUA, toUA sql.NullString
-		err := h.db.QueryRow(`SELECT caller, callee, caller_ua, callee_ua FROM rtpmon_sip_events
-			WHERE call_id = ? AND COALESCE(caller, '') <> '' ORDER BY id LIMIT 1`, callID).Scan(&from, &to, &fromUA, &toUA)
+		var from, to, fromUA, toUA, callerRTP, calleeRTP sql.NullString
+		err := h.db.QueryRow(`SELECT caller, callee, caller_ua, callee_ua, caller_rtp, callee_rtp FROM rtpmon_sip_events
+			WHERE call_id = ? AND COALESCE(caller, '') <> '' ORDER BY id LIMIT 1`, callID).Scan(&from, &to, &fromUA, &toUA, &callerRTP, &calleeRTP)
 		switch {
 		case err == nil:
-			*c = callInfo{from: from.String, to: to.String, fromUA: fromUA.String, toUA: toUA.String, known: true}
+			*c = callInfo{from: from.String, to: to.String, fromUA: fromUA.String, toUA: toUA.String, known: true,
+				media: model.CallMedia{Caller: api.SplitAddrs(callerRTP.String), Callee: api.SplitAddrs(calleeRTP.String)}}
 		case err != sql.ErrNoRows:
 			slog.Debug("webhook: call lookup failed", "call_id", callID, "err", err)
 		}
@@ -323,10 +327,19 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 	for _, p := range prev {
 		prevScore[partyKey(p)] = p
 	}
-	parties := make([]map[string]any, 0, len(e.Parties))
+	// The caller's party first, as GET /agent_detection lists them.
+	c := h.lookupCall(e.CallID)
+	var media model.CallMedia
+	if c != nil {
+		media = c.media
+	}
+	ordered := media.Order(e.Parties)
+	roles := media.Roles(ordered)
+	parties := make([]map[string]any, 0, len(ordered))
 	scores := map[string]float64{}
-	for _, p := range e.Parties {
+	for i, p := range ordered {
 		m := map[string]any{
+			"role":      nil,
 			"stream_id": p.StreamID, "source": p.Source, "destination": p.Destination, "ssrc": p.SSRC,
 			"has_score": p.HasScore, "score": nil, "class": p.Class(),
 			"turns": p.Turns, "speech_ms": p.SpeechMs,
@@ -334,6 +347,9 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 			"fast_reply_share": p.FastReplyShare, "overlap_share": p.OverlapShare,
 			"backchannels": p.Backchannels, "barge_in_stop_ms": p.BargeInStopMs,
 			"not_analysable": p.NotAnalysable, "previous_score": nil,
+		}
+		if roles[i] != "" {
+			m["role"] = roles[i]
 		}
 		if p.HasScore {
 			m["score"] = p.Score
@@ -348,7 +364,6 @@ func (h *hub) onTurnTaking(e model.TurnTaking, now int64) {
 	if at == 0 {
 		at = h.now()
 	}
-	c := h.lookupCall(e.CallID)
 	ev := Event{Type: CallAgentDetection, At: at, CallID: e.CallID, final: e.Final, scores: scores,
 		Data: map[string]any{"sip": h.callSip(e.CallID), "timestamp_ms": at, "final": e.Final,
 			"parties": parties}}
