@@ -370,6 +370,10 @@ as the JSON API, so behavior changes belong in `internal/api`, presentation in
 - When the DB or vq-core control socket is unavailable, the backend answers
   `503`; the UI renders an explicit unavailable state rather than a blank
   page — preserve that.
+- vq-core gives every network-only stream (no audio decoder) the **zero
+  `LinkId`** `00000000-…`, so it names no stream: look streams up through
+  `api.StreamKey` / `streamMatch` (a finished one is `db-<row>`), never by
+  `link_id = ?` alone, and never key per-stream data by the raw id.
 - `/track*` mutations pass patterns as repeated `?pattern=a&pattern=b` keys.
   Patterns are sent verbatim; vq-core normalizes.
 - Backend payloads are loosely typed — stream IDs may contain `/` and SIP

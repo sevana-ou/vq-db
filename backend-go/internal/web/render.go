@@ -111,8 +111,17 @@ var funcs = template.FuncMap{
 	"pct0":       pct0,
 	"silenceTip": silenceTip,
 	"queryEsc":   template.URLQueryEscaper,
-	"sipCode":    sipCode,
-	"dictCard":   func(p pageData, c cardView) map[string]any { return map[string]any{"P": p, "C": c} },
+	// A stream id a page can link to: not the zero id of a network-only stream
+	// still running (a finished one has its "db-" key, see api.StreamKey).
+	"streamRef": func(id any) string {
+		s := rawString(id)
+		if s == zeroStreamID {
+			return ""
+		}
+		return s
+	},
+	"sipCode":  sipCode,
+	"dictCard": func(p pageData, c cardView) map[string]any { return map[string]any{"P": p, "C": c} },
 }
 
 // mosView drives the MOS pill. Nil result = render nothing.

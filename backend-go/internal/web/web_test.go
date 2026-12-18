@@ -591,12 +591,12 @@ func TestAgentChipAndSyntheticScore(t *testing.T) {
 func TestCallStreamRowsJoinPartiesToStreams(t *testing.T) {
 	streams := []map[string]any{
 		{"stream_id": "aaa", "source": "10.0.0.1:4000", "destination": "10.0.0.2:5000"},
-		{"stream_id": zeroLinkID, "source": "10.0.0.2:5000", "destination": "10.0.0.1:4000"},
+		{"stream_id": api.ZeroStreamID, "source": "10.0.0.2:5000", "destination": "10.0.0.1:4000"},
 		{"stream_id": "ccc", "source": "10.0.0.9:1", "destination": "10.0.0.8:2"},
 	}
 	tt := &turnTakingView{Parties: []turnTakingPartyView{
 		// a network-only stream: no usable id, found by its addresses
-		{StreamID: zeroLinkID, Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000", Score: "0.90"},
+		{StreamID: api.ZeroStreamID, Source: "10.0.0.2:5000", Destination: "10.0.0.1:4000", Score: "0.90"},
 		// a decoded stream: found by id even though the addresses are missing
 		{StreamID: "aaa", Score: "0.10"},
 	}}

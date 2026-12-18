@@ -65,10 +65,10 @@ type agentDetectionResult struct {
 	party     int // index into the answered parties; -1 for none
 	class     string
 	source    string // what the class rests on; "" for none
-	// The parties as answered and their voice figures, when this look read
-	// them (see answeredParties).
+	// The parties as answered and their voice figures (one per party, in
+	// the same order), when this look read them (see answeredParties).
 	parties []model.TurnTakingParty
-	voice   map[string]map[string]any
+	voice   []map[string]any
 	read    bool
 }
 
@@ -222,7 +222,7 @@ func (a *App) answeredParties(q agentDetectionQuery, res *agentDetectionResult) 
 	if !res.has {
 		res.parties = a.callStreamParties(q.callID)
 	}
-	res.voice = a.partySynthetic(res.parties)
+	res.voice = a.partySynthetic(q.callID, res.parties)
 	res.read = true
 }
 
@@ -302,14 +302,17 @@ func pickAgentParty(parties []model.TurnTakingParty, q agentDetectionQuery) (int
 // With party_ip only that party is looked at, otherwise the highest value
 // wins. It returns the party's index and the class source, or -1: a voice that
 // does not sound synthetic says nothing, since many TTS voices score low.
-func pickVoiceParty(parties []model.TurnTakingParty, voice map[string]map[string]any, q agentDetectionQuery) (int, string) {
+func pickVoiceParty(parties []model.TurnTakingParty, voice []map[string]any, q agentDetectionQuery) (int, string) {
 	best, bestValue, bestSource := -1, 0.0, ""
 	want := partyAddr(q.partyIP)
 	for i, p := range parties {
 		if q.partyIP != "" && !partyMatches(p.Source, want) {
 			continue
 		}
-		value, source, ok := voiceValue(voice[p.StreamID])
+		if i >= len(voice) {
+			break
+		}
+		value, source, ok := voiceValue(voice[i])
 		if !ok || value < model.SyntheticAgentThreshold {
 			continue
 		}
@@ -436,10 +439,12 @@ func (a *App) agentDetectionJSON(q agentDetectionQuery, res agentDetectionResult
 	if res.party >= len(list) {
 		res.party = -1
 	}
-	for _, p := range list {
+	for i, p := range list {
 		m := turnTakingPartyJSON(p)
-		for k, v := range synth[p.StreamID] {
-			m[k] = v
+		if i < len(synth) {
+			for k, v := range synth[i] {
+				m[k] = v
+			}
 		}
 		parties = append(parties, m)
 	}
@@ -468,15 +473,28 @@ func (a *App) callStreamParties(callID string) []model.TurnTakingParty {
 		return nil
 	}
 	var out []model.TurnTakingParty
+	decoded := map[[2]string]bool{}
 	for _, r := range rows {
-		out = append(out, model.TurnTakingParty{
+		p := model.TurnTakingParty{
 			StreamID:    getStr(r, "link_id"),
 			Source:      net.JoinHostPort(getStr(r, "src_ip"), strconv.FormatInt(getI64(r, "src_port"), 10)),
 			Destination: net.JoinHostPort(getStr(r, "dst_ip"), strconv.FormatInt(getI64(r, "dst_port"), 10)),
 			SSRC:        uint32(getI64(r, "ssrc")),
-		})
+		}
+		if IsStreamUUID(p.StreamID) {
+			decoded[[2]string{p.Source, p.Destination}] = true
+		}
+		out = append(out, p)
 	}
-	return out
+	// A network-only record (zero id) of a flow that also has a decoded stream
+	// is the same party twice: keep the decoded one.
+	kept := out[:0]
+	for _, p := range out {
+		if IsStreamUUID(p.StreamID) || !decoded[[2]string{p.Source, p.Destination}] {
+			kept = append(kept, p)
+		}
+	}
+	return kept
 }
 
 // The voice figures of a party in /agent_detection: PVQA's synthetic speech
@@ -489,23 +507,30 @@ var syntheticKeys = map[string]string{
 }
 
 // partySynthetic reads the synthetic speech figures of the parties' streams,
-// keyed by stream id: the final report of a finished stream, or else its
-// latest interval report. A stream without a report, and any stream when the
-// database fails, has them all nil: they never fail the request.
-func (a *App) partySynthetic(parties []model.TurnTakingParty) map[string]map[string]any {
-	out := map[string]map[string]any{}
-	for _, p := range parties {
+// one per party: the final report of a finished stream, or else its latest
+// interval report. A party without a stream id of its own (a network-only
+// stream: the zero id) takes those of the call's decoded stream with the same
+// addresses, the only one with a voice score. A stream without a report, and
+// any stream when the database fails, has them all nil: they never fail the
+// request.
+func (a *App) partySynthetic(callID string, parties []model.TurnTakingParty) []map[string]any {
+	out := make([]map[string]any, len(parties))
+	for i, p := range parties {
 		m := map[string]any{}
 		for k := range syntheticKeys {
 			m[k] = nil
 		}
-		out[p.StreamID] = m
-		if p.StreamID == "" {
+		out[i] = m
+		id := p.StreamID
+		if !IsStreamUUID(id) {
+			id = a.decodedStreamOf(callID, p)
+		}
+		if id == "" {
 			continue
 		}
 		for _, table := range []string{"rtpmon_statistics", "rtpmon_intervals"} {
 			rows, err := queryRows(a.deps.DB, "select synthetic_score, synthetic_speech_s, synthetic_provisional from "+
-				table+" where link_id = ? order by end_timestamp desc limit 1", p.StreamID)
+				table+" where link_id = ? order by end_timestamp desc limit 1", id)
 			if err != nil || len(rows) == 0 {
 				continue
 			}
@@ -516,6 +541,30 @@ func (a *App) partySynthetic(parties []model.TurnTakingParty) map[string]map[str
 		}
 	}
 	return out
+}
+
+// decodedStreamOf finds the stream id of the call's decoded stream that has a
+// party's addresses, or "".
+func (a *App) decodedStreamOf(callID string, p model.TurnTakingParty) string {
+	srcIP, srcPort, err1 := net.SplitHostPort(p.Source)
+	dstIP, dstPort, err2 := net.SplitHostPort(p.Destination)
+	sp, err3 := strconv.Atoi(srcPort)
+	dp, err4 := strconv.Atoi(dstPort)
+	if callID == "" || err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		return ""
+	}
+	rows, err := queryRows(a.deps.DB, "select link_id from rtpmon_streams where sip_callid = ?"+
+		" and src_ip = ? and src_port = ? and dst_ip = ? and dst_port = ? order by stream_id desc",
+		callID, srcIP, sp, dstIP, dp)
+	if err != nil {
+		return ""
+	}
+	for _, r := range rows {
+		if id := getStr(r, "link_id"); IsStreamUUID(id) {
+			return id
+		}
+	}
+	return ""
 }
 
 func turnTakingPartyJSON(p model.TurnTakingParty) map[string]any {

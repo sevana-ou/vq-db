@@ -365,35 +365,43 @@ func normalizeSipRows(rows []Row) []Row {
 	return rows
 }
 
-// StreamsWithAudio tells which of the given streams (link ids) have stored audio.
-func StreamsWithAudio(db *sql.DB, linkIDs []string) (map[string]bool, error) {
+// StreamsWithAudio tells which of the given streams (keys, see StreamKey) have
+// stored audio.
+func StreamsWithAudio(db *sql.DB, keys []string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if len(linkIDs) == 0 {
+	var conds []string
+	var args []any
+	for _, key := range keys {
+		cond, arg := streamMatch(key)
+		if arg == nil {
+			continue
+		}
+		conds = append(conds, cond)
+		args = append(args, arg)
+	}
+	if len(conds) == 0 {
 		return out, nil
 	}
-	args := make([]any, len(linkIDs))
-	for i, id := range linkIDs {
-		args[i] = id
-	}
-	rows, err := queryRows(db, "select distinct rtpmon_streams.link_id as link_id from rtpmon_audio"+
-		" inner join rtpmon_streams on rtpmon_streams.stream_id = rtpmon_audio.stream_id"+
-		" where rtpmon_streams.link_id in (?"+strings.Repeat(",?", len(linkIDs)-1)+")", args...)
+	rows, err := queryRows(db, "select distinct rtpmon_streams.link_id as link_id, rtpmon_streams.stream_id as db_stream_id"+
+		" from rtpmon_audio inner join rtpmon_streams on rtpmon_streams.stream_id = rtpmon_audio.stream_id"+
+		" where "+strings.Join(conds, " or "), args...)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
-		out[getStr(r, "link_id")] = true
+		out[StreamKey(getStr(r, "link_id"), getI64(r, "db_stream_id"))] = true
 	}
 	return out, nil
 }
 
 // GetStreamAudioChunks returns a stream's stored WAV chunks, in capture order.
-func GetStreamAudioChunks(db *sql.DB, linkID string) ([][]byte, error) {
+func GetStreamAudioChunks(db *sql.DB, key string) ([][]byte, error) {
+	cond, arg := streamMatch(key)
 	query := "select rtpmon_audio.audio_wav from rtpmon_audio" +
 		" inner join rtpmon_streams on rtpmon_streams.stream_id = rtpmon_audio.stream_id" +
-		" where rtpmon_streams.link_id = ?" +
+		" where " + cond +
 		" order by rtpmon_audio.start_timestamp, rtpmon_audio.id"
-	rows, err := db.Query(query, linkID)
+	rows, err := db.Query(query, streamArgs(arg)...)
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +467,7 @@ func reportCols(table string) string {
 		table + ".agent_score, " + table + ".agent_turns, " +
 		"rtpmon_streams.sip_source, rtpmon_streams.sip_destination, rtpmon_streams.sip_callid, " +
 		"rtpmon_streams.src_ip, rtpmon_streams.src_port, rtpmon_streams.dst_ip, " +
-		"rtpmon_streams.dst_port, rtpmon_streams.ssrc, rtpmon_streams.link_id"
+		"rtpmon_streams.dst_port, rtpmon_streams.ssrc, rtpmon_streams.link_id, rtpmon_streams.stream_id as db_stream_id"
 	return c
 }
 
@@ -467,30 +475,35 @@ func streamJoin(table string) string {
 	return " from " + table + " inner join rtpmon_streams on rtpmon_streams.stream_id = " + table + ".stream_id"
 }
 
-// GetStreamFinal returns the stream's final statistics row, or nil.
-func GetStreamFinal(db *sql.DB, linkID string) (Row, error) {
+// GetStreamFinal returns the final statistics row of the stream a key names
+// (see StreamKey), or nil.
+func GetStreamFinal(db *sql.DB, key string) (Row, error) {
+	cond, arg := streamMatch(key)
 	query := "select " + reportCols("rtpmon_statistics") + streamJoin("rtpmon_statistics") +
-		" where rtpmon_statistics.link_id = ? order by rtpmon_statistics.end_timestamp desc limit 1"
-	rows, err := queryRows(db, query, linkID)
+		" where " + cond + " order by rtpmon_statistics.end_timestamp desc limit 1"
+	rows, err := queryRows(db, query, streamArgs(arg)...)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
 	return rows[0], nil
 }
 
-// GetStreamHistory returns all interval rows of a stream, time-ordered.
-func GetStreamHistory(db *sql.DB, linkID string) ([]Row, error) {
+// GetStreamHistory returns all interval rows of the stream a key names (see
+// StreamKey), time-ordered.
+func GetStreamHistory(db *sql.DB, key string) ([]Row, error) {
+	cond, arg := streamMatch(key)
 	query := "select " + reportCols("rtpmon_intervals") + streamJoin("rtpmon_intervals") +
-		" where rtpmon_intervals.link_id = ? order by rtpmon_intervals.start_timestamp"
-	return queryRows(db, query, linkID)
+		" where " + cond + " order by rtpmon_intervals.start_timestamp"
+	return queryRows(db, query, streamArgs(arg)...)
 }
 
 // GetReport returns one interval row identified by link_id + end_timestamp.
-func GetReport(db *sql.DB, linkID string, finishTimestamp int64) (Row, error) {
+func GetReport(db *sql.DB, key string, finishTimestamp int64) (Row, error) {
+	cond, arg := streamMatch(key)
 	query := "select " + reportCols("rtpmon_intervals") + streamJoin("rtpmon_intervals") +
-		" where rtpmon_intervals.link_id = ? and rtpmon_intervals.end_timestamp = ?" +
+		" where " + cond + " and rtpmon_intervals.end_timestamp = ?" +
 		" order by rtpmon_intervals.start_timestamp limit 1"
-	rows, err := queryRows(db, query, linkID, finishTimestamp)
+	rows, err := queryRows(db, query, streamArgs(arg, finishTimestamp)...)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}

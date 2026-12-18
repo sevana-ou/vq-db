@@ -94,7 +94,7 @@
           {{end}}
           {{end}}
           <td>{{if .HasAudio}}<button type="button" class="small-btn" data-play-audio="{{$base}}/audio?link_id={{queryEsc .Stream.stream_id}}" title="Play the recorded audio of this stream">▶ Play</button>{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{if .Stream}}{{if .Stream.stream_id}}<a href="{{$base}}/ui/stream/{{queryEsc .Stream.stream_id}}" title="Details">↗</a>{{end}}{{end}}</td>
+          <td>{{if .Stream}}{{with streamRef .Stream.stream_id}}<a href="{{$base}}/ui/stream/{{queryEsc .}}" title="Details">↗</a>{{end}}{{end}}</td>
         </tr>
         {{end}}
       </tbody>

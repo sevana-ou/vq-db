@@ -828,7 +828,8 @@ type callStreamRow struct {
 	HasAudio bool
 }
 
-const zeroLinkID = "00000000-0000-0000-0000-000000000000"
+// zeroStreamID is the id of every network-only stream (see api.ZeroStreamID).
+const zeroStreamID = api.ZeroStreamID
 
 // buildCallStreamRows joins the call's streams with the turn-taking parties:
 // by stream id when the party has a real one (decoded streams), otherwise by
@@ -846,12 +847,12 @@ func buildCallStreamRows(streams []map[string]any, t *turnTakingView, withAudio 
 				if used[i] {
 					continue
 				}
-				if p.StreamID != "" && p.StreamID != zeroLinkID && p.StreamID == id {
+				if api.IsStreamUUID(p.StreamID) && p.StreamID == id {
 					match = i
 					break
 				}
 				if match < 0 && p.Source == rawString(s["source"]) && p.Destination == rawString(s["destination"]) &&
-					(p.StreamID == "" || p.StreamID == zeroLinkID || id == zeroLinkID) {
+					(!api.IsStreamUUID(p.StreamID) || !api.IsStreamUUID(rawString(s["ref_id"]))) {
 					match = i
 				}
 			}

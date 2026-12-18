@@ -118,7 +118,7 @@ func ReportRowToJSON(r Row) map[string]any {
 		"source":                      endpoint(getStr(r, "src_ip"), r["src_port"]),
 		"destination":                 endpoint(getStr(r, "dst_ip"), r["dst_port"]),
 		"ssrc":                        hexOf(r["ssrc"]),
-		"stream_id":                   getStr(r, "link_id"),
+		"stream_id":                   rowStreamKey(r),
 		"codec":                       getStr(r, "codec"),
 		"sevana_mos":                  getF64(r, "sevana_mos"),
 		"network_mos":                 getF64(r, "network_mos"),
@@ -180,7 +180,7 @@ func StreamHistoryToJSON(rows []Row, agentID, agentName string, final Row, silen
 		end := endMs
 		prevEndMs = endMs
 		chunks = append(chunks, map[string]any{
-			"link_id":         getStr(r, "link_id"),
+			"link_id":         rowStreamKey(r),
 			"stream_end_time": getI64(r, "end_timestamp"),
 			"start_time":      float64(start) / 1000.0,
 			"end_time":        float64(end) / 1000.0,
@@ -245,7 +245,7 @@ func StreamHistoryToJSON(rows []Row, agentID, agentName string, final Row, silen
 func FinishedStreamRowToJSON(r Row, silenceThreshold float64) map[string]any {
 	durationMs := getI64(r, "end_timestamp") - getI64(r, "start_timestamp")
 	out := SilenceFields(r, silenceThreshold)
-	out["stream_id"] = getStr(r, "link_id")
+	out["stream_id"] = rowStreamKey(r)
 	out["ref_id"] = getStr(r, "link_id")
 	out["instance"] = map[string]any{"id": getStr(r, "instance_id"), "name": getStr(r, "instance_name")}
 	out["start_time"] = startTimeLabel(getI64(r, "start_timestamp"))

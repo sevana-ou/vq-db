@@ -21,7 +21,7 @@ The `vq-db` process exposes a small JSON HTTP API used by the bundled web dashbo
 
 ### Stream identifier
 
-`stream_id` (alias `ref_id` in some responses) is a stringified `LinkId` that uniquely names a stream regardless of whether it currently lives in memory (active) or in the database (finished). It is opaque — clients should treat it as a token returned by the server and pass it back verbatim.
+`stream_id` (alias `ref_id` in some responses) is a stringified `LinkId` that uniquely names a stream regardless of whether it currently lives in memory (active) or in the database (finished). It is opaque — clients should treat it as a token returned by the server and pass it back verbatim. A stream vq-core analyses from the network only (no audio decoder) has the zero id `00000000-0000-0000-0000-000000000000`, which names no particular stream: a finished one is given `stream_id` `db-<n>` (its database row; `ref_id` keeps the zero id), which `/streamhistory`, `/report`, `/audio` and the dashboard accept like any id, and the zero id itself is answered `404`. A running network-only stream has no such key yet, so the dashboard shows it without a details link.
 
 ### Search filter
 
@@ -712,7 +712,7 @@ Two estimates come ready-made from vq-core and are stored, returned and shown as
   "final": true,                        // false while the call runs
   "parties": [                          // two: one per direction
     {
-      "stream_id": "b291868b-…",       // the stream this party sends; all zeros for a network-only stream
+      "stream_id": "b291868b-…",       // the stream this party sends; all zeros for a network-only stream (its voice figures then come from the call's decoded stream with the same addresses, if any)
       "source": "10.0.0.2:5000", "destination": "10.0.0.1:4000", "ssrc": 8738,   // the same stream; "" when never seen
       "has_score": true,
       "score": 0.92,                    // 0 = person .. 1 = automated agent

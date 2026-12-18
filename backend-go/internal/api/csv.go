@@ -136,7 +136,7 @@ func FinishedCSV(db *sql.DB, flt filter.SearchFilter, detailed bool) (string, er
 	for _, row := range rows {
 		s := csvStream{basic: BasicFromFinished(row)}
 		if detailed {
-			history, err := GetStreamHistory(db, getStr(row, "link_id"))
+			history, err := GetStreamHistory(db, rowStreamKey(row))
 			if err != nil {
 				return "", err
 			}
