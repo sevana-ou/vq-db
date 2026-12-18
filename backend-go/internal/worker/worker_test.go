@@ -196,7 +196,24 @@ func TestSyncKickedWhenVqcoreRestarts(t *testing.T) {
 	w.Start()
 	defer w.Stop()
 
+	expectSync := func(why string) {
+		t.Helper()
+		for _, want := range []bus.TrackOp{bus.TrackQuery, bus.TrackReplace} {
+			select {
+			case op := <-ctrl.sent:
+				if op != want {
+					t.Fatalf("%s: op = %v, want %v", why, op, want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("%s: no %v", why, want)
+			}
+		}
+	}
+
+	// The first statistics heard: vq-core may have started after vq-db's
+	// restore at start, so the list is checked at once.
 	w.NoteUptime(100)
+	expectSync("first statistics")
 	w.NoteUptime(101) // uptime growing: vq-core kept running
 	select {
 	case op := <-ctrl.sent:
@@ -205,16 +222,7 @@ func TestSyncKickedWhenVqcoreRestarts(t *testing.T) {
 	}
 
 	w.NoteUptime(2) // uptime went back: vq-core restarted
-	for _, want := range []bus.TrackOp{bus.TrackQuery, bus.TrackReplace} {
-		select {
-		case op := <-ctrl.sent:
-			if op != want {
-				t.Fatalf("op = %v, want %v", op, want)
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("no %v after the restart", want)
-		}
-	}
+	expectSync("restart")
 }
 
 func TestKickBeforeStartIsKept(t *testing.T) {

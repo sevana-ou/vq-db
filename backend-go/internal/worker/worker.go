@@ -144,16 +144,24 @@ func (t *TrackSyncWorker) Kick() {
 }
 
 // NoteUptime records vq-core's uptime from an instance-statistics event and
-// kicks a sync when it went backwards, i.e. vq-core restarted. Safe to call
-// from the bus goroutine.
+// kicks a sync when it went backwards, i.e. vq-core restarted, and on the
+// first statistics vq-db hears: when both start together, the restore at
+// start can come before vq-core listens, and with no earlier uptime to
+// compare there is no restart to see, so the list would stay empty until the
+// next periodic pass (calls starting meanwhile are not decoded until then,
+// and vq-core misdates the audio of streams it starts decoding mid-way).
+// Safe to call from the bus goroutine.
 func (t *TrackSyncWorker) NoteUptime(uptimeSeconds uint64) {
 	t.mu.Lock()
-	restarted := t.lastUptime != nil && uptimeSeconds < *t.lastUptime
+	first := t.lastUptime == nil
+	restarted := !first && uptimeSeconds < *t.lastUptime
 	v := uptimeSeconds
 	t.lastUptime = &v
 	t.mu.Unlock()
 	if restarted {
 		slog.Info("vq-core restart detected; re-applying track patterns", "uptime_s", uptimeSeconds)
+	}
+	if restarted || first {
 		t.restarted.Store(true)
 		t.Kick()
 	}

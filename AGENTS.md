@@ -285,7 +285,8 @@ construction (the writer lives on the bus goroutine).
 - `internal/worker/` — background workers assembled in `main.go`: `CleanupWorker`
   (record/audio lifetime retention, then file compaction), `TrackSyncWorker` (re-applies persisted
   track patterns if vq-core restarts: at once, when the uptime in vq-core's
-  instance statistics goes backwards, plus every `track-resync-interval`), and `GhostSweeper` (finalizes ghosts on
+  instance statistics goes backwards or on the first statistics vq-db hears
+  (vq-core may have started after vq-db's restore), plus every `track-resync-interval`), and `GhostSweeper` (finalizes ghosts on
   the bus goroutine via the subscriber's on-idle tick). Workers must never
   panic out of their loop.
 
